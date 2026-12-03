@@ -11,8 +11,8 @@ class SprintFeatures {
 
   static const bool locked = bool.fromEnvironment('SPRINT_FEATURE_LOCK', defaultValue: true);
 
-  /// Hợp đồng: tạo / sửa / xóa / kích hoạt / gia hạn / chấm dứt.
-  static const bool contractWrite = !locked;
+  /// Hợp đồng: tạo / sửa / xóa / kích hoạt / gia hạn / chấm dứt. Đã mở (backend Contract Service không còn khóa).
+  static const bool contractWrite = true;
 
   /// Hóa đơn: tạo / sửa / xóa / thanh toán / hủy.
   static const bool invoiceWrite = !locked;

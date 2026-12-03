@@ -27,7 +27,7 @@ SERVICE_NAMES = {
 ACTIVE_TENANT_STATUS = 'ACTIVE'
 MOVED_OUT_STATUS = 'MOVED_OUT'
 # Hợp đồng ở các trạng thái này coi như còn ràng buộc với phòng (không được xóa phòng).
-ACTIVE_CONTRACT_STATUSES = ('DRAFT', 'ACTIVE', 'EXTENDED')
+ACTIVE_CONTRACT_STATUSES = ('DRAFT', 'ACTIVE', 'EXTENDED', 'TERMINATING')
 
 
 class DependencyUnavailable(APIException):
@@ -57,6 +57,25 @@ def _get(service, path, auth_header):
                             timeout=getattr(settings, 'INTER_SERVICE_TIMEOUT', 3))
     except requests.RequestException:
         raise DependencyUnavailable(f'{name} không phản hồi — không xác minh được quyền truy cập dữ liệu.')
+    if resp.status_code == 401:
+        raise NotAuthenticated()
+    return resp, name
+
+
+def send_json(service, method, path, auth_header, payload):
+    """
+    Ghi (PATCH/POST) sang service khác bằng JWT của người dùng. Trả về (response, tên service).
+    Mất kết nối -> DependencyUnavailable. Việc xử lý mã lỗi do nơi gọi quyết định.
+    """
+    if not auth_header:
+        raise NotAuthenticated()
+    base = settings.SERVICE_URLS[service].rstrip('/')
+    name = SERVICE_NAMES.get(service, service)
+    try:
+        resp = requests.request(method, f'{base}{path}', json=payload, headers={'Authorization': auth_header},
+                                timeout=getattr(settings, 'INTER_SERVICE_TIMEOUT', 3))
+    except requests.RequestException:
+        raise DependencyUnavailable(f'{name} không phản hồi.')
     if resp.status_code == 401:
         raise NotAuthenticated()
     return resp, name
@@ -142,23 +161,4 @@ def fetch_room_contracts(auth_header, room_id):
     if isinstance(data, dict) and isinstance(data.get('results'), list):
         data = data['results']
     if not isinstance(data, list) or not all(isinstance(i, dict) for i in data):
-        raise DependencyUnavailable(f'{name} trả về dữ liệu hợp đồng không hợp lệ (HTTP {resp.status_code}).')
-    return data
-
-
-def room_external_block_reason(user, room_id):
-    """
-    Kiểm tra liên kết từ Tenant Service và Contract Service trước khi xóa phòng:
-    - Có hồ sơ người thuê đang gắn với phòng (status != MOVED_OUT) -> chặn xóa.
-    - Có hợp đồng còn hiệu lực hoặc bản nháp (DRAFT, ACTIVE, EXTENDED) -> chặn xóa.
-    Trả về chuỗi lý do nếu phải chặn, hoặc None nếu không còn liên kết đang hoạt động.
-    """
-    rid = int(room_id)
-    for link in tenant_links_for_user(user):
-        if link.get('room_id') == rid and link.get('status') != MOVED_OUT_STATUS:
-            return 'đang có hồ sơ khách thuê liên kết'
-    auth_header = auth_header_from_user(user)
-    for contract in fetch_room_contracts(auth_header, rid):
-        if contract.get('room_id') in (None, rid) and contract.get('status') in ACTIVE_CONTRACT_STATUSES:
-            return 'đang có hợp đồng thuê còn hiệu lực'
-    return None
+               raise DependencyUnavailable(f'{name} trả về dữ liệu hợp đồng không hợp lệ (HTTP {resp.status_code}).')

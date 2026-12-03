@@ -49,7 +49,9 @@ class StatusBadge extends StatelessWidget {
       'ACTIVE' => const StatusBadge(label: 'Đang hiệu lực', type: BadgeType.success),
       'EXTENDED' => const StatusBadge(label: 'Đã gia hạn', type: BadgeType.success),
       'EXPIRING' => const StatusBadge(label: 'Sắp hết hạn', type: BadgeType.warning),
+      'OVERDUE' => const StatusBadge(label: 'Quá hạn', type: BadgeType.error),
       'EXPIRED' => const StatusBadge(label: 'Đã hết hạn', type: BadgeType.error),
+      'TERMINATING' => const StatusBadge(label: 'Đang quyết toán', type: BadgeType.warning),
       'TERMINATED' => const StatusBadge(label: 'Đã thanh lý', type: BadgeType.neutral),
       _ => const StatusBadge(label: 'Đã hủy', type: BadgeType.neutral),
     };

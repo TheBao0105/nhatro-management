@@ -26,7 +26,8 @@ django.setup()
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.utils import timezone  # noqa: E402
 from services.billing_notification_service.models import Invoice, InvoiceStatus, Notification  # noqa: E402
-from services.contract_service.models import Contract, ContractEvent, ContractStatus  # noqa: E402
+from services.contract_service.models import (Contract, ContractEvent, ContractStatus, ContractTerm,  # noqa: E402
+                                              DepositEntry, DepositEntryType)
 from services.identity_service.models import UserRole  # noqa: E402
 from services.tenant_service.models import RentalHistory, TenantProfile, TenantStatus  # noqa: E402
 from services.property_service.models import (  # noqa: E402
@@ -375,6 +376,14 @@ def seed():
         if created:
             ContractEvent.objects.using('contract_db').create(
                 contract=contract, event_type='CREATED', actor_id=landlord_id, new_end_date=contract.end_date)
+            ContractEvent.objects.using('contract_db').create(
+                contract=contract, event_type='ACTIVATED', actor_id=landlord_id)
+            ContractTerm.objects.using('contract_db').create(
+                contract=contract, monthly_rent=contract.rental_price, effective_from=contract.start_date)
+            if contract.deposit_amount and contract.deposit_amount > 0:
+                DepositEntry.objects.using('contract_db').create(
+                    contract=contract, entry_type=DepositEntryType.RECEIPT, amount=contract.deposit_amount,
+                    entry_date=contract.start_date, actor_id=landlord_id, note='Thu cọc khi ký hợp đồng')
         contracts.append(contract)
         print("  [%s] Contract %s (room_id=%s, tenant_id=%s)" % (
             '+' if created else 'ok', contract.contract_number, contract.room_id, contract.tenant_id))
