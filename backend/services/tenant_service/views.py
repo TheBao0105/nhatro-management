@@ -1,13 +1,13 @@
 from django.db.models import Q
 from rest_framework import permissions, serializers, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
-
-from common.auth import IsManagerRole, get_user_id, is_admin, is_landlord
+from common.auth import IsManagerRole, get_role, get_user_id, is_admin, is_landlord
 from common.service_client import auth_header_from_user, room_accessible, tenant_account_eligible
 from common.sprint import SprintFeatureLock
 from .models import TenantProfile, TenantStatus
-from .serializers import RentalHistorySerializer, TenantProfileSerializer
+from .serializers import RentalHistorySerializer, TenantProfileSerializer, TenantSelfProfileSerializer
 
 
 def scoped_tenants(user):
@@ -38,7 +38,7 @@ class TenantProfileViewSet(viewsets.ModelViewSet):
     sprint_locked_actions = ('history:POST',)
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve', 'summary', 'links') or (
+        if self.action in ('list', 'retrieve', 'summary', 'links', 'me') or (
                 self.action == 'history' and self.request.method == 'GET'):
             return [permissions.IsAuthenticated(), SprintFeatureLock()]
         return [permissions.IsAuthenticated(), IsManagerRole(), SprintFeatureLock()]
@@ -93,6 +93,26 @@ class TenantProfileViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         self._validate_links(serializer, serializer.instance.landlord_id)
         serializer.save()
+
+    def me(self, request):
+        """GET/PUT/PATCH /api/tenants/me: người thuê xem và sửa hồ sơ của chính mình (theo JWT)."""
+        user = request.user
+        tenant = TenantProfile.objects.filter(user_id=get_user_id(user)).first()
+
+        def with_account(data):  # tên đăng nhập + vai trò lấy từ claims JWT; không có mật khẩu
+            return {**data, 'username': getattr(user, 'username', None), 'role': get_role(user)}
+
+        if request.method == 'GET':
+            if tenant is not None:
+                return Response(with_account(TenantSelfProfileSerializer(tenant).data))
+            return Response(with_account({'user_id': get_user_id(user), 'full_name': getattr(user, 'full_name', None),
+                                          'email': None, 'phone_number': None}))
+        if tenant is None:
+            raise NotFound('Tài khoản này chưa có hồ sơ người thuê.')
+        serializer = TenantSelfProfileSerializer(tenant, data=request.data, partial=request.method == 'PATCH')
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(with_account(serializer.data))
 
     @action(detail=True, methods=['get', 'post'])
     def history(self, request, pk=None):
