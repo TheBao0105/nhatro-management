@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/auth/role_access.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../providers/auth_provider.dart';
 import '../widgets/portal_widgets.dart';
 
-/// Hồ sơ cá nhân: hiển thị thông tin người dùng sau khi sửa ở Cài đặt > "Sửa hồ sơ" > "Lưu hồ sơ".
+/// Hồ sơ cá nhân: hiển thị thông tin người dùng; nút "Sửa hồ sơ" mở thẳng hộp thoại "Cập nhật hồ sơ cá nhân".
 ///
 /// Dữ liệu lấy từ [AuthProvider.user]. `AuthProvider.updateProfile` gán lại `_user` rồi
 /// `notifyListeners()`, nên trang này (dùng `context.watch`) tự cập nhật ngay khi lưu thành công.
@@ -24,6 +24,78 @@ class MyPersonalProfilePage extends StatelessWidget {
   static String _s(Map<String, dynamic> user, String key) {
     final v = user[key];
     return v == null ? '' : '$v'.trim();
+  }
+
+  /// Mở hộp thoại "Cập nhật hồ sơ cá nhân" ngay tại trang này (không chuyển sang Cài đặt).
+  void _openEditDialog(BuildContext context, AuthProvider auth) {
+    final user = auth.user ?? const <String, dynamic>{};
+    final formKey = GlobalKey<FormState>();
+    final firstCtrl = TextEditingController(text: _s(user, 'first_name'));
+    final lastCtrl = TextEditingController(text: _s(user, 'last_name'));
+    final emailCtrl = TextEditingController(text: _s(user, 'email'));
+    final phoneCtrl = TextEditingController(text: _s(user, 'phone_number'));
+    final addressCtrl = TextEditingController(text: _s(user, 'address'));
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cập nhật hồ sơ cá nhân', style: AppTypography.sectionTitle),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: AppTextField(label: 'Họ', controller: lastCtrl)),
+                      const SizedBox(width: 12),
+                      Expanded(child: AppTextField(label: 'Tên', controller: firstCtrl)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(label: 'Email', controller: emailCtrl),
+                  const SizedBox(height: 12),
+                  AppTextField(label: 'Số điện thoại', controller: phoneCtrl),
+                  const SizedBox(height: 12),
+                  AppTextField(label: 'Địa chỉ', controller: addressCtrl),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          AppButton(
+            label: 'Hủy',
+            variant: AppButtonVariant.outlined,
+            onPressed: () => Navigator.pop(ctx),
+          ),
+          AppButton(
+            key: const Key('my_personal_profile_save'),
+            label: 'Lưu hồ sơ',
+            onPressed: () async {
+              if (!(formKey.currentState?.validate() ?? false)) return;
+              final err = await auth.updateProfile({
+                'first_name': firstCtrl.text.trim(),
+                'last_name': lastCtrl.text.trim(),
+                'email': emailCtrl.text.trim(),
+                'phone_number': phoneCtrl.text.trim(),
+                'address': addressCtrl.text.trim(),
+              });
+              if (!ctx.mounted || !context.mounted) return;
+              if (err != null) {
+                showErrorToast(context, err);
+                return;
+              }
+              Navigator.pop(ctx);
+              showSuccessToast(context, 'Đã cập nhật thông tin tài khoản.');
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -47,14 +119,14 @@ class MyPersonalProfilePage extends StatelessWidget {
       children: [
         PageHeader(
           title: 'Hồ sơ cá nhân',
-          subtitle: 'Thông tin cá nhân bạn đã cập nhật trong Cài đặt.',
+          subtitle: 'Thông tin cá nhân của bạn. Bấm "Sửa hồ sơ" để cập nhật.',
           actions: [
             AppButton(
               key: const Key('my_personal_profile_edit'),
               label: 'Sửa hồ sơ',
               icon: Icons.edit_outlined,
               variant: AppButtonVariant.outlined,
-              onPressed: () => context.go(RoleAccess.settings),
+              onPressed: () => _openEditDialog(context, auth),
             ),
           ],
         ),
@@ -125,7 +197,7 @@ class MyPersonalProfilePage extends StatelessWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'Bạn chưa cập nhật thông tin cá nhân. Vào Cài đặt > Sửa hồ sơ để bổ sung.',
+                          'Bạn chưa cập nhật thông tin cá nhân. Bấm Sửa hồ sơ để bổ sung.',
                           style: AppTypography.caption.copyWith(color: AppColors.primary),
                         ),
                       ),
