@@ -12,7 +12,7 @@ import 'soa_architecture_card.dart';
 class ServiceEndpointsDialog extends StatefulWidget {
   final String serviceKey;
   final String name;
-  final int port;
+  final int? port;
 
   /// Trạng thái do Gateway kiểm tra /health/ (thẻ Kiến trúc SOA).
   final ServiceStatus healthStatus;
@@ -31,7 +31,7 @@ class ServiceEndpointsDialog extends StatefulWidget {
     BuildContext context, {
     required String serviceKey,
     required String name,
-    required int port,
+    required int? port,
     required ServiceStatus healthStatus,
     required Future<ServiceEndpointCatalog> Function(String key) load,
   }) {
@@ -47,7 +47,7 @@ class ServiceEndpointsDialog extends StatefulWidget {
     );
   }
 
-  /// Tên nhóm theo prefix routing của Gateway (Billing & Notification dùng chung :8005).
+  /// Tên nhóm theo prefix routing của Gateway.
   static const Map<String, String> groupTitles = {
     'auth': 'Xác thực',
     'users': 'Người dùng',
@@ -193,7 +193,8 @@ class _ServiceEndpointsDialogState extends State<ServiceEndpointsDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text('Port: ', style: label),
-              Text('${catalog?.port ?? widget.port}', key: const Key('service_endpoints_port'), style: value),
+              Text((catalog?.port ?? widget.port)?.toString() ?? '—',
+                  key: const Key('service_endpoints_port'), style: value),
             ],
           ),
           if (catalog?.source != null)

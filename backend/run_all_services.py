@@ -6,12 +6,14 @@ Khởi chạy toàn bộ hệ thống SOA: API Gateway + 5 service, mỗi thành
     python run_all_services.py --migrate    # migrate DB của từng service rồi chạy
     python run_all_services.py --only identity property   # chỉ chạy một số service (+ gateway)
     python run_all_services.py --reload     # bật autoreload của Django (dev)
+    python run_all_services.py --web        # build Flutter và truy cập giao diện theo cổng service
 
     Gateway   :8000  (Frontend chỉ gọi cổng này)
     Identity  :8001   Property :8002   Tenant :8003   Contract :8004   Billing :8005
 """
 import argparse
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -19,21 +21,25 @@ import threading
 import time
 from pathlib import Path
 
+from common.network import GATEWAY_PORT, SERVICE_PORTS
+
 BACKEND_DIR = Path(__file__).resolve().parent
 
 SERVICES = [
     # key, tên hiển thị, port, thư mục chứa manage.py, settings module
-    ('identity', 'Identity', 8001, BACKEND_DIR, 'config.service_settings.identity'),
-    ('property', 'Property', 8002, BACKEND_DIR, 'config.service_settings.property'),
-    ('tenant', 'Tenant', 8003, BACKEND_DIR, 'config.service_settings.tenant'),
-    ('contract', 'Contract', 8004, BACKEND_DIR, 'config.service_settings.contract'),
-    ('billing', 'Billing', 8005, BACKEND_DIR, 'config.service_settings.billing'),
+    (key, key.title(), port, BACKEND_DIR, f'config.service_settings.{key}')
+    for key, port in SERVICE_PORTS.items()
 ]
-GATEWAY = ('gateway', 'Gateway', 8000, BACKEND_DIR / 'api_gateway', 'config.settings')
+GATEWAY = ('gateway', 'Gateway', GATEWAY_PORT, BACKEND_DIR / 'api_gateway', 'config.settings')
 
 
 def manage(cwd, settings_module, *args, **popen_kwargs):
-    env = {**os.environ, 'DJANGO_SETTINGS_MODULE': settings_module, 'PYTHONUNBUFFERED': '1'}
+    env = {
+        **os.environ,
+        'DJANGO_SETTINGS_MODULE': settings_module,
+        'PYTHONUNBUFFERED': '1',
+        'PYTHONIOENCODING': 'utf-8',
+    }
     return subprocess.Popen([sys.executable, 'manage.py', *args], cwd=cwd, env=env, **popen_kwargs)
 
 
@@ -49,9 +55,27 @@ def main():
     parser.add_argument('--reload', action='store_true', help='Bật autoreload (mặc định tắt để dễ quản lý process)')
     parser.add_argument('--only', nargs='+', choices=[s[0] for s in SERVICES], help='Chỉ chạy các service này')
     parser.add_argument('--host', default='127.0.0.1', help='Địa chỉ bind (0.0.0.0 để mở ra mạng LAN)')
+    parser.add_argument('--web', action='store_true', help='Build Flutter Web và mở giao diện qua cổng của từng service')
     args = parser.parse_args()
 
     selected = [s for s in SERVICES if not args.only or s[0] in args.only]
+    if args.web:
+        ports = [s[2] for s in [*SERVICES, GATEWAY]]
+        if len(ports) != len(set(ports)):
+            parser.error('--web requires a separate port for the Gateway and for each service.')
+        flutter = shutil.which('flutter')
+        if flutter is None:
+            parser.error('--web requires flutter on PATH.')
+        frontend = BACKEND_DIR.parent / 'frontend'
+        sprint_lock = os.getenv('SPRINT_FEATURE_LOCK', 'true').strip().lower() in ('1', 'true', 'yes')
+        build = subprocess.run([
+            flutter, 'build', 'web', '--base-href=/_app/', '--no-web-resources-cdn', '--pwa-strategy=none',
+            '--dart-define=API_GATEWAY_URL=',
+            f'--dart-define=SPRINT_FEATURE_LOCK={str(sprint_lock).lower()}',
+        ], cwd=frontend)
+        if build.returncode:
+            return build.returncode
+        os.environ['SOA_WEB_ENABLED'] = '1'
 
     if args.migrate:
         for key, name, _port, cwd, settings_module in selected:
@@ -66,14 +90,15 @@ def main():
         cmd = ['runserver', f'{args.host}:{port}']
         if not args.reload:
             cmd.append('--noreload')
-        proc = manage(cwd, settings_module, *cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = manage(cwd, settings_module, *cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                      encoding='utf-8', errors='replace')
         procs.append((name, port, proc))
         threading.Thread(target=pipe_output, args=(name, proc), daemon=True).start()
 
     print('\n' + '=' * 64)
     for name, port, _ in procs:
         print(f'  {name:<9} http://{args.host}:{port}/')
-    print(f'  System health: http://{args.host}:8000/api/system/health/')
+    print(f'  System health: http://{args.host}:{GATEWAY_PORT}/api/system/health/')
     print('  Ctrl+C để dừng toàn bộ')
     print('=' * 64 + '\n')
 
@@ -114,4 +139,6 @@ def main():
 
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     sys.exit(main())

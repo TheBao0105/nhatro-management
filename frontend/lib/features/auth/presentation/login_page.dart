@@ -180,7 +180,7 @@ class _LoginPageState extends State<LoginPage> {
                     ],
                     const SizedBox(height: AppSpacing.lg),
                     Text(
-                      'API Gateway: ${ApiConstants.gatewayUrl}',
+                      'API Gateway: ${ApiConstants.gatewayAddress}',
                       textAlign: TextAlign.center,
                       style: AppTypography.captionSm,
                     ),

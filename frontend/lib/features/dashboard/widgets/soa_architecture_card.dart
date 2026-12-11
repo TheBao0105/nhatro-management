@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/api_constants.dart';
+import '../../../core/constants/soa_services.dart';
 import '../../../models/system_health_model.dart';
 
 /// Thẻ "Kiến trúc SOA": hiển thị trạng thái THỰC TẾ do API Gateway kiểm tra.
@@ -10,7 +12,7 @@ class SoaArchitectureCard extends StatelessWidget {
   final VoidCallback? onRefresh;
 
   /// Nhấn vào 1 service -> mở thông tin kết nối & API endpoint của service đó.
-  final void Function(String key, String name, int port, ServiceStatus status)? onServiceTap;
+  final void Function(String key, String name, int? port, ServiceStatus status)? onServiceTap;
 
   const SoaArchitectureCard({
     super.key,
@@ -20,14 +22,12 @@ class SoaArchitectureCard extends StatelessWidget {
     this.onServiceTap,
   });
 
-  /// Danh sách service hiển thị cố định về TÊN/PORT (thông tin kiến trúc);
-  /// TRẠNG THÁI luôn lấy từ Gateway, không hard-code.
-  static const List<(String key, String name, int port, IconData icon)> _layout = [
-    ('identity', 'Identity Service', 8001, Icons.verified_user_rounded),
-    ('property', 'Property & Maintenance', 8002, Icons.apartment_rounded),
-    ('tenant', 'Tenant Service', 8003, Icons.people_alt_rounded),
-    ('contract', 'Contract Service', 8004, Icons.assignment_rounded),
-    ('billing', 'Billing & Notification', 8005, Icons.receipt_long_rounded),
+  static const _layout = [
+    (SoaServices.identity, 'Identity Service', Icons.verified_user_rounded),
+    (SoaServices.property, 'Property & Maintenance', Icons.apartment_rounded),
+    (SoaServices.tenant, 'Tenant Service', Icons.people_alt_rounded),
+    (SoaServices.contract, 'Contract Service', Icons.assignment_rounded),
+    (SoaServices.billing, 'Billing & Notification', Icons.receipt_long_rounded),
   ];
 
   static Color statusColor(ServiceStatus status) {
@@ -98,23 +98,24 @@ class SoaArchitectureCard extends StatelessWidget {
           const SizedBox(height: 12),
           _ServiceTile(
             name: 'API Gateway',
-            port: h?.gatewayPort ?? 8000,
+            port: h?.gatewayPort ?? Uri.parse(ApiConstants.gatewayAddress).port,
             icon: Icons.router_rounded,
             status: gatewayStatus,
             detail: h?.error != null ? 'Không kết nối được Gateway' : null,
           ),
           ..._layout.map((item) {
-            final s = h?.service(item.$1);
-            final port = s?.port ?? item.$3;
+            final (service, name, icon) = item;
+            final s = h?.service(service.id);
+            final port = service.portFor(h);
             // Gateway không trả về service này (hoặc Gateway down) -> UNKNOWN.
             final status = s?.status ?? ServiceStatus.unknown;
             return _ServiceTile(
-              key: Key('soa_service_${item.$1}'),
-              name: item.$2,
+              key: Key('soa_service_${service.id}'),
+              name: name,
               port: port,
-              icon: item.$4,
+              icon: icon,
               status: status,
-              onTap: onServiceTap == null ? null : () => onServiceTap!(item.$1, item.$2, port, status),
+              onTap: onServiceTap == null ? null : () => onServiceTap!(service.id, name, port, status),
               detail: s == null
                   ? null
                   : s.status == ServiceStatus.up
@@ -175,7 +176,7 @@ class _OverallBadge extends StatelessWidget {
 
 class _ServiceTile extends StatelessWidget {
   final String name;
-  final int port;
+  final int? port;
   final IconData icon;
   final ServiceStatus status;
   final String? detail;
@@ -218,7 +219,7 @@ class _ServiceTile extends StatelessWidget {
                 Text(name,
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
                 Text(
-                  'Port $port${detail != null && detail!.isNotEmpty ? ' • $detail' : ''}',
+                  'Port ${port?.toString() ?? '—'}${detail != null && detail!.isNotEmpty ? ' • $detail' : ''}',
                   style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

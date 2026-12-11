@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/constants/api_constants.dart';
@@ -129,7 +131,8 @@ class AppDataRepository extends ChangeNotifier {
   /// Lượt đồng bộ đang chạy của phiên hiện tại (gộp các yêu cầu đồng bộ liên tiếp).
   Future<void>? _activeSync;
   int _activeSyncGeneration = -1;
-  bool _resyncRequested = false;
+  final Set<DataSection> _queuedSections = {};
+  Set<DataSection>? _pageSections;
 
   /// Số lượt đồng bộ đã thực sự chạy (phục vụ kiểm thử).
   @visibleForTesting
@@ -156,16 +159,16 @@ class AppDataRepository extends ChangeNotifier {
     _clearData();
   }
 
-  List<PropertyItem> get properties => List.unmodifiable(_properties);
-  List<RoomItem> get rooms => List.unmodifiable(_rooms);
-  List<TenantItem> get tenants => List.unmodifiable(_tenants);
-  List<ContractItem> get contracts => List.unmodifiable(_contracts);
-  List<InvoiceItem> get invoices => List.unmodifiable(_invoices);
-  List<MaintenanceItem> get maintenances => List.unmodifiable(_maintenances);
+  List<PropertyItem> get properties => UnmodifiableListView(_properties);
+  List<RoomItem> get rooms => UnmodifiableListView(_rooms);
+  List<TenantItem> get tenants => UnmodifiableListView(_tenants);
+  List<ContractItem> get contracts => UnmodifiableListView(_contracts);
+  List<InvoiceItem> get invoices => UnmodifiableListView(_invoices);
+  List<MaintenanceItem> get maintenances => UnmodifiableListView(_maintenances);
   List<MaintenanceHistoryItem> get maintenanceHistories =>
-      List.unmodifiable(_maintenanceHistories);
-  List<NotificationItem> get notifications => List.unmodifiable(_notifications);
-  List<MonthlyRevenuePoint> get revenuePoints => List.unmodifiable(_revenuePoints);
+      UnmodifiableListView(_maintenanceHistories);
+  List<NotificationItem> get notifications => UnmodifiableListView(_notifications);
+  List<MonthlyRevenuePoint> get revenuePoints => UnmodifiableListView(_revenuePoints);
 
   /// Trạng thái từng service theo port (dùng cho trang Cài đặt). Không có dữ liệu -> false.
   Map<int, bool> get portStatus => {
@@ -270,14 +273,26 @@ class AppDataRepository extends ChangeNotifier {
   /// - Gọi khi đang có lượt đồng bộ của CÙNG phiên: không bỏ qua mà gộp thành đúng một lượt
   ///   chạy tiếp sau lượt hiện tại; Future trả về chỉ hoàn tất sau lượt đó.
   /// - Lượt đồng bộ của phiên cũ (đã đăng xuất) không được ghi vào state của phiên mới.
-  Future<void> syncWithBackend() {
+  Future<void> syncWithBackend() =>
+      _queueSync(_pageSections ?? DataSection.values.toSet());
+
+  /// Tải dữ liệu của trang và giữ dữ liệu đã tải khi điều hướng trong cùng phiên.
+  Future<void> loadPage(Set<DataSection> sections) {
+    _pageSections = sections;
+    final missing = sections.where((section) {
+      final state = sectionState(section);
+      return !state.isLoaded && !state.isLoading && !state.isForbidden;
+    }).toSet();
+    return missing.isEmpty ? Future<void>.value() : _queueSync(missing);
+  }
+
+  Future<void> _queueSync(Set<DataSection> sections) {
     final gen = _sessionGeneration;
+    _queuedSections.addAll(sections);
     final active = _activeSync;
     if (active != null && _activeSyncGeneration == gen) {
-      _resyncRequested = true;
       return active;
     }
-    _resyncRequested = false;
     _activeSyncGeneration = gen;
     final run = _syncLoop(gen);
     _activeSync = run;
@@ -289,10 +304,10 @@ class AppDataRepository extends ChangeNotifier {
     notifyListeners();
     try {
       do {
-        _resyncRequested = false;
-        await _syncOnce(gen);
-        // Chỉ chạy lại khi có yêu cầu mới trong lúc chạy -> không lặp vô hạn.
-      } while (_resyncRequested && gen == _sessionGeneration);
+        final sections = Set<DataSection>.of(_queuedSections);
+        _queuedSections.clear();
+        await _syncOnce(gen, sections);
+      } while (_queuedSections.isNotEmpty && gen == _sessionGeneration);
     } finally {
       if (gen == _sessionGeneration) {
         _activeSync = null;
@@ -325,67 +340,118 @@ class AppDataRepository extends ChangeNotifier {
 
   static String _messageOf(Object error) => error is ApiException ? error.message : '$error';
 
-  Future<void> _syncOnce(int gen) async {
+  Future<void> _syncOnce(int gen, Set<DataSection> sections) async {
     bool stale() => gen != _sessionGeneration;
+    final scoped = _pageSections != null;
     syncRunCount++;
     lastSyncError = null;
-    for (final s in DataSection.values) {
+    for (final s in sections) {
       _sections[s] = SectionState(LoadStatus.loading, hasData: _sections[s]!.hasData);
     }
     notifyListeners();
 
-    final health = await fetchSystemHealth();
-    if (stale()) return;
-    systemHealth = health;
-    if (health.gatewayStatus != ServiceStatus.up) {
-      _markGatewayUnreachable(health.error ?? 'API Gateway không phản hồi.');
-      return;
+    final healthFuture = fetchSystemHealth().then((health) {
+      if (!stale()) {
+        systemHealth = health;
+        if (scoped) notifyListeners();
+      }
+      return health;
+    });
+    if (!scoped) {
+      final health = await healthFuture;
+      if (stale()) return;
+      if (health.gatewayStatus != ServiceStatus.up) {
+        _markGatewayUnreachable(sections, health.error ?? 'API Gateway không phản hồi.');
+        return;
+      }
     }
 
-    final fetched = await Future.wait([
-      for (final s in DataSection.values) _fetch(_endpointOf(s)),
-    ]);
-    // Đã đăng xuất / đổi tài khoản trong lúc chờ: bỏ toàn bộ kết quả của phiên cũ.
-    if (stale()) return;
-    final r = {
-      for (var i = 0; i < DataSection.values.length; i++) DataSection.values[i]: fetched[i],
+    final requests = {
+      for (final section in DataSection.values.where(sections.contains))
+        section: _fetch(_endpointOf(section)),
     };
-
-    if (!r.values.any((f) => f.gatewayResponded)) {
-      // Không request nào nhận được HTTP response: Gateway không còn phản hồi.
-      _markGatewayUnreachable(_messageOf(r.values.first.error!));
+    if (!scoped) {
+      final results = await Future.wait(requests.values);
+      if (stale()) return;
+      if (!results.any((result) => result.gatewayResponded)) {
+        _markGatewayUnreachable(sections, _messageOf(results.first.error!));
+        return;
+      }
+      isBackendConnected = true;
+      hasSyncedOnce = true;
+      for (final (index, section) in requests.keys.indexed) {
+        _applySection(section, results[index]);
+      }
+      notifyListeners();
       return;
     }
-    isBackendConnected = true;
 
-    // Thứ tự áp dụng theo phụ thuộc ánh xạ: phòng -> người thuê -> hợp đồng / hóa đơn.
-    _applyList(DataSection.properties, r[DataSection.properties]!,
-        (rows) => _properties = rows.map(_propertyFromJson).toList());
-    _applyList(DataSection.rooms, r[DataSection.rooms]!,
-        (rows) => _rooms = rows.map(_roomFromJson).toList());
-    _applyList(DataSection.maintenance, r[DataSection.maintenance]!,
-        (rows) => _maintenances = rows.map(_maintenanceFromJson).toList());
-    _applyList(DataSection.maintenanceHistory, r[DataSection.maintenanceHistory]!,
-        (rows) => _maintenanceHistories = rows.map(_maintenanceHistoryFromJson).toList());
-    _applyList(DataSection.tenants, r[DataSection.tenants]!,
-        (rows) => _tenants = rows.map((t) => _tenantFromJson(t, _rooms)).toList());
-    _applyList(DataSection.contracts, r[DataSection.contracts]!,
-        (rows) => _contracts = rows.map((c) => _contractFromJson(c, _rooms, _tenants)).toList());
-    _applyList(DataSection.invoices, r[DataSection.invoices]!,
-        (rows) => _invoices = rows.map((i) => _invoiceFromJson(i, _rooms, _tenants)).toList());
-    _applyList(DataSection.notifications, r[DataSection.notifications]!,
-        (rows) => _notifications = rows.map(_notificationFromJson).toList());
-    _applyDashboard(r[DataSection.dashboard]!);
-
-    hasSyncedOnce = true;
-    notifyListeners();
+    var gatewayResponded = false;
+    String? transportError;
+    final pending = <DataSection, Future<void>>{};
+    for (final MapEntry(key: section, value: request) in requests.entries) {
+      final dependencies = switch (section) {
+        DataSection.tenants => [pending[DataSection.rooms]],
+        DataSection.contracts || DataSection.invoices => [
+          pending[DataSection.rooms],
+          pending[DataSection.tenants],
+        ],
+        _ => const <Future<void>?>[],
+      };
+      pending[section] = request.then((result) async {
+        await Future.wait(dependencies.whereType<Future<void>>());
+        if (stale()) return;
+        if (result.gatewayResponded) {
+          gatewayResponded = true;
+          isBackendConnected = true;
+          hasSyncedOnce = true;
+        } else {
+          transportError ??= _messageOf(result.error!);
+        }
+        _applySection(section, result);
+        notifyListeners();
+      });
+    }
+    await Future.wait(pending.values);
+    if (!stale() && !gatewayResponded) {
+      _markGatewayUnreachable(sections, transportError ?? 'API Gateway không phản hồi.');
+    }
+    await healthFuture;
   }
 
-  /// Gateway không phản hồi: mọi nhóm chuyển lỗi nhưng GIỮ dữ liệu thật đã tải trong phiên.
-  void _markGatewayUnreachable(String message) {
+  void _applySection(DataSection section, _Fetched result) {
+    if (section == DataSection.dashboard) {
+      _applyDashboard(result);
+      return;
+    }
+    _applyList(section, result, (rows) {
+      switch (section) {
+        case DataSection.properties:
+          _properties = rows.map(_propertyFromJson).toList();
+        case DataSection.rooms:
+          _rooms = rows.map(_roomFromJson).toList();
+        case DataSection.maintenance:
+          _maintenances = rows.map(_maintenanceFromJson).toList();
+        case DataSection.maintenanceHistory:
+          _maintenanceHistories = rows.map(_maintenanceHistoryFromJson).toList();
+        case DataSection.tenants:
+          _tenants = rows.map((row) => _tenantFromJson(row, _rooms)).toList();
+        case DataSection.contracts:
+          _contracts = rows.map((row) => _contractFromJson(row, _rooms, _tenants)).toList();
+        case DataSection.invoices:
+          _invoices = rows.map((row) => _invoiceFromJson(row, _rooms, _tenants)).toList();
+        case DataSection.notifications:
+          _notifications = rows.map(_notificationFromJson).toList();
+        case DataSection.dashboard:
+          break;
+      }
+    });
+  }
+
+  void _markGatewayUnreachable(Set<DataSection> sections, String message) {
     isBackendConnected = false;
     lastSyncError = message;
-    for (final s in DataSection.values) {
+    for (final s in sections) {
       _sections[s] = SectionState(LoadStatus.error, message: message, hasData: _sections[s]!.hasData);
     }
   }
@@ -458,7 +524,8 @@ class AppDataRepository extends ChangeNotifier {
     _sessionGeneration++;
     _activeSync = null;
     _activeSyncGeneration = -1;
-    _resyncRequested = false;
+    _queuedSections.clear();
+    _pageSections = null;
     isSyncing = false;
     isBackendConnected = false;
     hasSyncedOnce = false;
@@ -1056,21 +1123,19 @@ class AppDataRepository extends ChangeNotifier {
   Future<String?> updateMaintenance(MaintenanceItem updated) async {
     if (!isBackendConnected) return offlineWriteError;
     final current = _maintenances.where((m) => m.id == updated.id).firstOrNull;
-    return _remoteWrite(() async {
-      await ApiClient.patch('${ApiConstants.maintenance}${updated.id}/', {
-        'title': updated.title,
-        'description': updated.description,
-        'repair_info': updated.repairInfo,
-        'technician_name': updated.technicianName,
-        'priority': updated.priority,
-        'estimated_cost': updated.estimatedCost,
-        'actual_cost': updated.actualCost,
-      });
-      // Trạng thái bảo trì chỉ đổi qua action để backend đồng bộ trạng thái phòng + lịch sử.
-      if (current != null && current.status != updated.status && updated.status != 'PENDING') {
-        await ApiClient.post('${ApiConstants.maintenance}${updated.id}/update_status/', {'status': updated.status});
-      }
-    });
+    return _remoteWrite(() => ApiClient.patch(
+          '${ApiConstants.maintenance}${updated.id}/',
+          {
+            'title': updated.title,
+            'description': updated.description,
+            'repair_info': updated.repairInfo,
+            'technician_name': updated.technicianName,
+            'priority': updated.priority,
+            'estimated_cost': updated.estimatedCost,
+            'actual_cost': updated.actualCost,
+            if (current?.status != updated.status) 'new_status': updated.status,
+          },
+        ));
   }
 
   Future<String?> recordMaintenanceCost(

@@ -8,12 +8,13 @@ Gateway KHÔNG có database và KHÔNG chứa business logic nghiệp vụ. Nhi�
   4. Biên an ninh cho Frontend: CORS chỉ bật ở Gateway, URL nội bộ của service bị ẩn.
 """
 import os
+import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR.parent / '.env')
+sys.path.append(str(BASE_DIR.parent))
+
+from common.network import GATEWAY_PORT, SERVICE_PORTS, SERVICE_URLS  # noqa: E402
 
 # Mặc định DEBUG=False; bật khi phát triển bằng DEBUG=True trong backend/.env.
 DEBUG = os.getenv('DEBUG', 'False').strip().lower() in ('1', 'true', 'yes')
@@ -48,8 +49,6 @@ APPEND_SLASH = False
 # Body upload tối đa chuyển tiếp qua gateway (10 MB).
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
-GATEWAY_PORT = int(os.getenv('GATEWAY_PORT', '8000'))
-
 # ------------------------------------------------------------------------------
 # SERVICE REGISTRY — nguồn sự thật duy nhất về vị trí các service.
 # Frontend không cần biết các URL này.
@@ -57,35 +56,27 @@ GATEWAY_PORT = int(os.getenv('GATEWAY_PORT', '8000'))
 SERVICE_REGISTRY = {
     'identity': {
         'name': 'Identity Service',
-        'port': 8001,
-        'url': os.getenv('IDENTITY_SERVICE_URL', 'http://127.0.0.1:8001'),
         'prefixes': ['auth', 'users'],
     },
     'property': {
         'name': 'Property & Maintenance Service',
-        'port': 8002,
-        'url': os.getenv('PROPERTY_SERVICE_URL', 'http://127.0.0.1:8002'),
         'prefixes': ['properties', 'rooms', 'maintenance', 'maintenance-history'],
     },
     'tenant': {
         'name': 'Tenant Service',
-        'port': 8003,
-        'url': os.getenv('TENANT_SERVICE_URL', 'http://127.0.0.1:8003'),
         'prefixes': ['tenants'],
     },
     'contract': {
         'name': 'Contract Service',
-        'port': 8004,
-        'url': os.getenv('CONTRACT_SERVICE_URL', 'http://127.0.0.1:8004'),
         'prefixes': ['contracts'],
     },
     'billing': {
         'name': 'Billing & Notification Service',
-        'port': 8005,
-        'url': os.getenv('BILLING_SERVICE_URL', 'http://127.0.0.1:8005'),
         'prefixes': ['billing', 'notifications'],
     },
 }
+for service_key, entry in SERVICE_REGISTRY.items():
+    entry.update(port=SERVICE_PORTS[service_key], url=SERVICE_URLS[service_key])
 
 GATEWAY_CONNECT_TIMEOUT = float(os.getenv('GATEWAY_CONNECT_TIMEOUT', '2'))
 GATEWAY_READ_TIMEOUT = float(os.getenv('GATEWAY_READ_TIMEOUT', '15'))

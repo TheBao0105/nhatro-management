@@ -1,7 +1,9 @@
+from django.conf import settings
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from .health import HealthCheckView
+from .web_views import web_patterns
 
 
 def build_service_urlpatterns(api_module, extra=None):
@@ -19,4 +21,4 @@ def build_service_urlpatterns(api_module, extra=None):
     ]
     if extra:
         patterns = list(extra) + patterns
-    return patterns
+    return patterns + web_patterns(settings.SERVICE_KEY)

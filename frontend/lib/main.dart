@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'core/auth/role_access.dart';
+import 'core/navigation/service_port_navigation.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account/presentation/accounts_page.dart';
 import 'features/auth/presentation/forbidden_page.dart';
@@ -49,6 +50,9 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
   late final AuthProvider _auth = widget.authProvider ?? AuthProvider();
   late final AppDataRepository _repository = widget.repository ?? AppDataRepository();
   AuthStatus? _lastStatus;
+  String? _lastRole;
+  int _redirectGeneration = 0;
+  String? _requestedPage;
 
   @override
   void initState() {
@@ -64,13 +68,53 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
   /// Đăng nhập -> đồng bộ dữ liệu thật qua Gateway; đăng xuất -> xóa dữ liệu phiên.
   void _onAuthChanged() {
     final status = _auth.status;
-    if (status == _lastStatus) return;
+    final role = _auth.role;
+    if (status == _lastStatus && role == _lastRole) return;
+    final roleChanged = _lastStatus == AuthStatus.authenticated &&
+        status == AuthStatus.authenticated && _lastRole != role;
     _lastStatus = status;
-    if (status == AuthStatus.authenticated) {
-      _repository.syncWithBackend();
-    } else if (status == AuthStatus.unauthenticated) {
+    _lastRole = role;
+    if (roleChanged && widget.repository == null) {
+      _requestedPage = null;
       _repository.resetAfterLogout();
     }
+    if (status == AuthStatus.authenticated) {
+      if (widget.repository != null) _repository.syncWithBackend();
+    } else if (status == AuthStatus.unauthenticated) {
+      _requestedPage = null;
+      _repository.resetAfterLogout();
+    }
+  }
+
+  void _loadPage(String path) {
+    if (widget.repository != null || !_auth.isAuthenticated || path == _requestedPage) return;
+    _requestedPage = path;
+    final section = path.split('/')[1];
+    final sections = <DataSection>{
+      DataSection.notifications,
+      ...switch (section) {
+        '' when RoleAccess.isManager(_auth.role) => {
+          DataSection.dashboard, DataSection.properties, DataSection.invoices,
+          if (_auth.role == RoleAccess.landlord) DataSection.tenants,
+        },
+        '' => {DataSection.properties, DataSection.rooms, DataSection.contracts,
+          DataSection.invoices, DataSection.tenants},
+        'properties' || 'my-room' => {DataSection.properties, DataSection.rooms},
+        'rooms' when path != RoleAccess.rooms && path != '${RoleAccess.rooms}/create' =>
+          {DataSection.properties, DataSection.rooms, DataSection.contracts, DataSection.tenants},
+        'rooms' => {DataSection.properties, DataSection.rooms},
+        'tenants' || 'my-profile' => {DataSection.rooms, DataSection.tenants},
+        'contracts' || 'my-contracts' => {DataSection.rooms, DataSection.tenants, DataSection.contracts},
+        'bills' => {DataSection.rooms, DataSection.tenants, DataSection.contracts, DataSection.invoices},
+        'my-bills' => {DataSection.rooms, DataSection.tenants, DataSection.invoices},
+        'maintenance' => {DataSection.rooms, DataSection.maintenance, DataSection.maintenanceHistory},
+        _ => const <DataSection>{},
+      },
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_auth.isAuthenticated || _requestedPage != path) return;
+      _repository.loadPage(sections);
+    });
   }
 
   @override
@@ -85,7 +129,17 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
   late final GoRouter _router = GoRouter(
     initialLocation: RoleAccess.home,
     refreshListenable: _auth,
+    onEnter: serviceHandoffAvailable ? (_, current, next, router) {
+      if (current.uri != next.uri &&
+          _auth.isAuthenticated &&
+          RoleAccess.canAccess(_auth.role, next.uri.path) &&
+          handOffServicePage(next.uri)) {
+        return const Block.stop();
+      }
+      return const Allow();
+    } : null,
     redirect: (_, state) {
+      final generation = ++_redirectGeneration;
       final path = state.uri.path;
       // Route cũ -> route chuẩn (giữ tương thích link/bookmark).
       final legacy = RoleAccess.legacyRedirects[path];
@@ -96,11 +150,28 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
         case AuthStatus.unknown:
           return null; // đang khôi phục phiên
         case AuthStatus.unauthenticated:
-          return atPublic ? null : '/login';
+          return atPublic
+              ? null
+              : Uri(path: '/login', queryParameters: {'next': state.uri.toString()}).toString();
         case AuthStatus.authenticated:
           final role = _auth.role;
-          if (atPublic) return RoleAccess.homeFor(role);
-          if (RoleAccess.canAccess(role, path)) return null;
+          if (atPublic) {
+            final next = Uri.tryParse(state.uri.queryParameters['next'] ?? '');
+            if (next != null &&
+                !next.hasScheme &&
+                !next.hasAuthority &&
+                next.path.startsWith('/') &&
+                RoleAccess.canAccess(role, next.path)) {
+              return next.toString();
+            }
+            return RoleAccess.homeFor(role);
+          }
+          if (RoleAccess.canAccess(role, path)) {
+            return navigateToServicePort(
+              state.uri,
+              () => mounted && generation == _redirectGeneration && _auth.isAuthenticated,
+            );
+          }
           // Trang không thuộc vai trò (vd. gõ thẳng URL) -> báo không có quyền.
           return Uri(path: RoleAccess.forbiddenRoute, queryParameters: {'from': path}).toString();
       }
@@ -115,10 +186,10 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
         builder: (_, _) => const RegisterPage(),
       ),
       ShellRoute(
-        builder: (context, state, child) => MainLayout(
-          currentLocation: state.uri.path,
-          child: child,
-        ),
+        builder: (context, state, child) {
+          _loadPage(state.uri.path);
+          return MainLayout(currentLocation: state.uri.path, child: child);
+        },
         routes: [
           // Dashboard theo vai trò.
           _page(RoleAccess.home, const DashboardPage()),

@@ -381,7 +381,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'API Gateway: ${ApiConstants.gatewayUrl}',
+            'API Gateway: ${ApiConstants.gatewayAddress}',
             textAlign: TextAlign.center,
             style: AppTypography.captionSm,
           ),

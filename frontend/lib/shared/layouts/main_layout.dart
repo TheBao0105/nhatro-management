@@ -30,7 +30,16 @@ class MainLayout extends StatelessWidget {
     if (auth.status == AuthStatus.unknown) {
       return const Scaffold(
         backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(strokeWidth: 2),
+              SizedBox(height: 16),
+              Text('Đang mở phiên làm việc…'),
+            ],
+          ),
+        ),
       );
     }
     final isDesktop = AppResponsive.isDesktop(context);
@@ -43,6 +52,7 @@ class MainLayout extends StatelessWidget {
       servicesUp: health?.upCount,
       servicesTotal: health?.services.length,
       gatewayUp: health?.gatewayStatus == ServiceStatus.up,
+      health: health,
       role: auth.role,
     );
     final isManager = RoleAccess.isManager(auth.role);
@@ -65,6 +75,7 @@ class MainLayout extends StatelessWidget {
                   userName: auth.displayName,
                   userRole: auth.roleDisplay,
                   unreadNotifications: repo.unreadNotificationCount,
+                  health: health,
                   // Tìm kiếm toàn cục mở trang Quản lý phòng -> chỉ dành cho vai trò quản lý.
                   onGlobalSearch: isManager
                       ? (query) {

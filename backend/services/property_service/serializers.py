@@ -59,6 +59,16 @@ class MaintenanceRequestSerializer(serializers.ModelSerializer):
     # Tạo yêu cầu: có chuyển phòng sang MAINTENANCE trong lúc xử lý hay không.
     # Mặc định True (giữ hành vi cũ); chỉ quản lý mới được khóa phòng.
     mark_room_maintenance = serializers.BooleanField(write_only=True, required=False, default=True)
+    new_status = serializers.ChoiceField(
+        choices=MaintenanceStatus.choices,
+        write_only=True,
+        required=False,
+    )
+
+    def validate_new_status(self, value):
+        if self.instance is None:
+            raise serializers.ValidationError('Chỉ dùng khi cập nhật yêu cầu bảo trì.')
+        return value
 
     class Meta:
         model = MaintenanceRequest
@@ -78,6 +88,7 @@ class MaintenanceRequestSerializer(serializers.ModelSerializer):
             'priority',
             'priority_display',
             'status',
+            'new_status',
             'status_display',
             'estimated_cost',
             'actual_cost',
@@ -93,8 +104,7 @@ class MaintenanceRequestSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        # Trạng thái chỉ đổi qua các action (update_status/start/complete/cancel)
-        # để luôn đồng bộ trạng thái phòng và ghi lịch sử.
+        # Dùng new_status hoặc action chuyển trạng thái để đồng bộ phòng và ghi lịch sử.
         read_only_fields = ['id', 'code', 'status', 'reported_by_id', 'previous_room_status',
                             'started_at', 'completed_date', 'created_at', 'updated_at']
 
@@ -212,6 +222,8 @@ class RoomSerializer(serializers.ModelSerializer):
         return reason
 
     def get_active_maintenance_count(self, obj):
+        if hasattr(obj, 'open_maintenance_count'):
+            return obj.open_maintenance_count
         return obj.maintenance_requests.filter(
             status__in=[MaintenanceStatus.PENDING, MaintenanceStatus.IN_PROGRESS]
         ).count()

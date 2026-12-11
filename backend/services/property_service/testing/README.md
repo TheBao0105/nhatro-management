@@ -42,7 +42,7 @@
 | **Test Framework** | `django.test.SimpleTestCase`, `django.test.TestCase`, `rest_framework.test.APIClient`, `unittest.mock` |
 | **Test Database** | `DB_ENGINE=sqlite` (SQLite In-Memory test database với `DJANGO_SETTINGS_MODULE=config.service_settings.property`, cô lập hoàn toàn khỏi SQL Server phát triển) |
 | **Code Coverage** | `Coverage.py 7.17.4` (`backend/.coveragerc`, bật `branch = True`) |
-| **Automation & Reporting** | PowerShell (`run_tests.ps1`) + Python Collector (`tools/collect_results.py` xuất JSON, Markdown, HTML, JUnit XML) |
+| **Automation & Reporting** | Python (`run_tests.py` và `tools/collect_results.py`, xuất JSON, Markdown, HTML, JUnit XML) |
 
 ---
 
@@ -61,7 +61,7 @@ backend/services/property_service/
 └── testing/                              # HỆ THỐNG KIỂM THỬ TẬP TRUNG CỦA SERVICE 2
     ├── __init__.py                       # Giúp Django DiscoverRunner tự động đệ quy phát hiện đủ 207 tests
     ├── README.md                         # Tài liệu hướng dẫn tổng quan hệ thống kiểm thử (file này)
-    ├── run_tests.ps1                     # Script PowerShell chạy tự động 6 bước (Unit, API, Coverage, Reports)
+    ├── run_tests.py                      # Chạy test Django và tạo báo cáo coverage
     ├── unit_tests/                       # 72 UNIT TESTS (không gọi HTTP API)
     │   ├── __init__.py
     │   ├── base.py                       # Factory/helper dùng chung: make_property, make_room, fake_user, patch_rented_rooms
@@ -149,19 +149,19 @@ Bảng đối chiếu chính xác từ `reports/results.json` và `reports/FINAL
 Tất cả các lệnh bên dưới đều được chạy trên **Windows PowerShell** từ thư mục gốc dự án:
 `C:\Users\Asus\.gemini\antigravity\scratch\nhatro_management`
 
-### 5.1. Chạy tự động toàn bộ quy trình 6 bước (Khuyên dùng)
+### 5.1. Chạy toàn bộ test và tạo báo cáo
 
-Script `run_tests.ps1` không nhận tham số dòng lệnh; khi gọi sẽ tự động thiết lập `DB_ENGINE=sqlite`, `DJANGO_SETTINGS_MODULE=config.service_settings.property`, chạy tuần tự cả 6 bước (Pure Unit Tests → API Tests → Full Suite + Coverage → Text & HTML Coverage → HTML/JUnit XML/Markdown Reports → Sprint 1 Verification), tự động xóa file tạm `backend/.coverage` và **tự động mở ngay 2 trang báo cáo HTML (`TEST_EXECUTION_REPORT.html` và `coverage/index.html`) trên trình duyệt mặc định sau khi chạy xong**:
+Script Python chạy mỗi test một lần bằng SQLite thử nghiệm và tạo báo cáo trong `testing/reports/` và `testing/evidence/`. Cài `backend/requirements-dev.txt` trong môi trường Python trước khi chạy.
 
 ```powershell
-.\backend\services\property_service\testing\run_tests.ps1
+.\backend\venv\Scripts\python.exe .\backend\services\property_service\testing\run_tests.py
 ```
 
-*(Hoặc nếu đang đứng trực tiếp tại thư mục `backend\services\property_service\testing`, chạy: `.\run_tests.ps1`)*
+Dùng `--output-dir <thư-mục>` để ghi báo cáo và coverage ra thư mục riêng.
 
 ### 5.2. Chạy riêng từng chế độ qua `tools/collect_results.py`
 
-Script `collect_results.py` hỗ trợ đúng 3 cờ dòng lệnh (`--unit-only`, `--api-only`, `--sprint1-only`) và chế độ mặc định (Full Suite):
+Script `collect_results.py` hỗ trợ các chế độ `--unit-only`, `--api-only`, `--sprint1-only` và chế độ mặc định (Full Suite):
 
 ```powershell
 # 1. Chạy riêng 72 Unit Tests (testing/unit_tests/)
@@ -254,7 +254,7 @@ Kết quả đo thực tế từ `Coverage.py 7.17.4` với cấu hình `backend
 | `junit-report.xml` | Báo cáo chuẩn JUnit XML (`<testsuites>` / `<testsuite>` / `<testcase>`) chứa kết quả và metadata của 207 tests để tích hợp CI/CD hoặc import vào Jira. |
 | `coverage/index.html` | Báo cáo HTML Coverage tương tác do `coverage html` sinh ra, cho phép xem từng dòng lệnh và từng nhánh `if/else` của 5 file source trong Service 2. |
 | `coverage_full_service2.txt` | Kết quả xuất dạng bảng text từ lệnh `coverage report --rcfile=.coveragerc -m`. |
-| `test-execution.log` | Bản ghi toàn bộ đầu ra console (`-v 2`) khi chạy 207 tests trong `run_tests.ps1`. |
+| `test-execution.log` | Bản ghi đầu ra khi chạy toàn bộ test bằng `run_tests.py`. |
 | `individual_modules.log` | Bằng chứng lịch sử từ giai đoạn trước khi sửa bug, ghi nhận `9 expectedFailure` tái hiện `BUG-01`..`BUG-05`. |
 
 ---
@@ -322,11 +322,11 @@ Khi mở rộng tính năng cho Service 2 (hoặc khi mở khóa module Bảo tr
 ### Bước 4: Chạy lại bộ kiểm thử và cập nhật báo cáo tự động
 Sau khi thêm test, chạy lệnh duy nhất từ thư mục gốc dự án:
 ```powershell
-.\backend\services\property_service\testing\run_tests.ps1
+.\backend\venv\Scripts\python.exe .\backend\services\property_service\testing\run_tests.py
 ```
 
 ### Bước 5: Kiểm tra kết quả đầu ra
-1. Xác nhận script kết thúc với thông báo `[SUCCESS]` và exit code `0`.
+1. Xác nhận script in đường dẫn báo cáo và kết thúc với exit code `0`.
 2. Kiểm tra bảng `coverage report -m` trên màn hình (hoặc trong `testing/evidence/coverage_full_service2.txt`) không phát sinh dòng `Miss` hay nhánh `BrPart` mới.
 3. Kiểm tra các file báo cáo được cập nhật tự động:
    - `testing/reports/results.json`

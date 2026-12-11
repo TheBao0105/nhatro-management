@@ -1,7 +1,7 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 from django.utils import timezone
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -84,6 +84,15 @@ def scoped_rooms(user):
     return queryset.filter(id__in=own_rented_room_ids(user))
 
 
+def rooms_for_serialization(queryset):
+    return queryset.annotate(
+        open_maintenance_count=Count(
+            'maintenance_requests',
+            filter=Q(maintenance_requests__status__in=(MaintenanceStatus.PENDING, MaintenanceStatus.IN_PROGRESS)),
+        ),
+    ).prefetch_related('maintenance_requests__histories')
+
+
 def scoped_maintenance(user):
     queryset = MaintenanceRequest.objects.select_related('room', 'room__property')
     if is_admin(user):
@@ -128,7 +137,9 @@ class PropertyViewSet(viewsets.ModelViewSet):
     permission_classes = [IsManagerOrReadOnly]
 
     def get_queryset(self):
-        queryset = scoped_properties(self.request.user).prefetch_related('rooms')
+        queryset = scoped_properties(self.request.user).prefetch_related(
+            Prefetch('rooms', queryset=rooms_for_serialization(Room.objects.all())),
+        )
         params = self.request.query_params
 
         # 1.7 Lọc theo trạng thái hoạt động (chỉ áp dụng cho list nhà trọ; action rooms dùng ?status= để lọc phòng)
@@ -232,7 +243,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='rooms')
     def rooms(self, request, pk=None):
         property_obj = self.get_object()
-        rooms = scoped_rooms(request.user).filter(property=property_obj)
+        rooms = rooms_for_serialization(scoped_rooms(request.user).filter(property=property_obj))
         status_filter = request.query_params.get('status')
         if status_filter and status_filter != 'ALL':
             rooms = rooms.filter(status=status_filter.upper())
@@ -270,7 +281,8 @@ class PropertyViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='room_matrix')
     def room_matrix(self, request, pk=None):
         property_obj = self.get_object()
-        rooms = scoped_rooms(request.user).filter(property=property_obj).order_by('floor', 'room_number')
+        rooms = rooms_for_serialization(scoped_rooms(request.user).filter(property=property_obj))
+        rooms = rooms.order_by('floor', 'room_number')
         status_summary = {value: 0 for value in RoomStatus.values}
         matrix_by_floor = {}
         for room, data in zip(rooms, self._room_data(rooms)):
@@ -345,7 +357,9 @@ class RoomViewSet(viewsets.ModelViewSet):
     permission_classes = [IsManagerOrReadOnly]
 
     def get_queryset(self):
-        queryset = scoped_rooms(self.request.user).prefetch_related('maintenance_requests')
+        queryset = scoped_rooms(self.request.user)
+        if self.action in ('list', 'retrieve', 'available_rooms', 'occupied_rooms', 'maintenance_rooms'):
+            queryset = rooms_for_serialization(queryset)
         p = self.request.query_params
 
         # Phòng của nhà trọ đã xóa (DELETED) không được hiện trong các danh sách (tránh phòng mồ côi).
@@ -630,6 +644,8 @@ class MaintenanceRequestViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = scoped_maintenance(self.request.user).prefetch_related('histories')
+        if self.action in ('update', 'partial_update', 'update_status', 'start', 'complete', 'cancel'):
+            queryset = queryset.select_for_update()
         p = self.request.query_params
 
         room_id = _parse_number(p.get('room_id') or p.get('room'), int, 'room_id')
@@ -716,15 +732,24 @@ class MaintenanceRequestViewSet(viewsets.ModelViewSet):
             self._set_room_status(room, RoomStatus.MAINTENANCE)
         self._history(req, 'Tạo yêu cầu bảo trì mới', '', req.status, req.description or req.title)
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        """7.4 Cập nhật thông tin yêu cầu bảo trì (không đổi trạng thái)."""
+        """Lưu thông tin và chuyển trạng thái trong cùng một transaction."""
         serializer.validated_data.pop('mark_room_maintenance', None)
+        new_status = serializer.validated_data.pop('new_status', None)
+        if new_status == MaintenanceStatus.PENDING and serializer.instance.status != MaintenanceStatus.PENDING:
+            raise serializers.ValidationError({'new_status': 'Không thể chuyển yêu cầu về trạng thái PENDING.'})
         room = serializer.validated_data.get('room')
         if room is not None and not scoped_rooms(self.request.user).filter(pk=room.pk).exists():
             raise serializers.ValidationError({'room': 'Bạn không có quyền quản lý phòng này.'})
         req = serializer.save()
         self._history(req, 'Cập nhật thông tin yêu cầu bảo trì', req.status, req.status,
                       req.repair_info or req.description)
+        if new_status and new_status != req.status:
+            self._transition(req, new_status)
 
     # ------------------------------------------------------------------
     # Các bước chuyển trạng thái (dùng chung cho update_status/start/complete/cancel)
@@ -786,15 +811,19 @@ class MaintenanceRequestViewSet(viewsets.ModelViewSet):
                           f'{[s for s in MaintenanceStatus.values if s != MaintenanceStatus.PENDING]}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        technician = request.data.get('technician_name')
-        repair_info = request.data.get('repair_info')
+        self._transition(
+            req, new_status, request.data.get('technician_name'),
+            request.data.get('repair_info'), request.data.get('room_status'),
+        )
+        return self._response(req, f'Đã cập nhật trạng thái yêu cầu {req.code} sang {req.get_status_display()}.')
+
+    def _transition(self, req, new_status, technician=None, repair_info=None, room_status=None):
         if new_status == MaintenanceStatus.IN_PROGRESS:
             self._do_start(req, technician, repair_info)
         else:
             if technician:
                 req.technician_name = technician
-            self._do_finish(req, new_status, request.data.get('room_status'), repair_info=repair_info)
-        return self._response(req, f'Đã cập nhật trạng thái yêu cầu {req.code} sang {req.get_status_display()}.')
+            self._do_finish(req, new_status, room_status, repair_info=repair_info)
 
     @action(detail=True, methods=['post'])
     @transaction.atomic

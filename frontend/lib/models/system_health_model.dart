@@ -47,7 +47,7 @@ class ServiceHealth {
 
 class SystemHealth {
   final ServiceStatus gatewayStatus;
-  final int gatewayPort;
+  final int? gatewayPort;
   final String overallStatus;
   final List<ServiceHealth> services;
   final DateTime? checkedAt;
@@ -69,7 +69,7 @@ class SystemHealth {
     final list = (json['services'] as List?) ?? const [];
     return SystemHealth(
       gatewayStatus: parseServiceStatus(gateway['status']),
-      gatewayPort: (gateway['port'] as num?)?.toInt() ?? 8000,
+      gatewayPort: (gateway['port'] as num?)?.toInt(),
       overallStatus: '${json['overall_status'] ?? 'UNKNOWN'}',
       services: list
           .whereType<Map>()
@@ -82,7 +82,7 @@ class SystemHealth {
   /// Gateway không phản hồi: Gateway = DOWN, không biết trạng thái các service phía sau.
   factory SystemHealth.gatewayUnreachable(String error) => SystemHealth(
         gatewayStatus: ServiceStatus.down,
-        gatewayPort: 8000,
+        gatewayPort: null,
         overallStatus: 'DOWN',
         services: const [],
         error: error,

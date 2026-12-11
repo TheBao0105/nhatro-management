@@ -39,8 +39,6 @@ from xml.dom import minidom
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TESTING_DIR = os.path.dirname(SCRIPT_DIR)
-REPORTS_DIR = os.path.join(TESTING_DIR, 'reports')
-EVIDENCE_DIR = os.path.join(TESTING_DIR, 'evidence')
 BACKEND_DIR = os.path.abspath(os.path.join(TESTING_DIR, '..', '..', '..'))
 
 sys.path.insert(0, BACKEND_DIR)
@@ -1440,6 +1438,7 @@ def main():
         default=None,
         help='Optional path to Coverage.py JSON report for dynamic HTML Coverage rendering.',
     )
+    parser.add_argument('--output-dir', default=TESTING_DIR)
     args = parser.parse_args()
 
     runner = DiscoverRunner(verbosity=1, interactive=False, keepdb=False)
@@ -1489,21 +1488,23 @@ def main():
         print(f'[API/HTTP TESTS ONLY] Total={total}, PASS={passed}, FAIL/ERROR={failed}, Duration={total_duration:.2f}s')
         sys.exit(0 if failed == 0 else 1)
 
-    os.makedirs(REPORTS_DIR, exist_ok=True)
-    os.makedirs(EVIDENCE_DIR, exist_ok=True)
+    reports_dir = os.path.join(args.output_dir, 'reports')
+    evidence_dir = os.path.join(args.output_dir, 'evidence')
+    os.makedirs(reports_dir, exist_ok=True)
+    os.makedirs(evidence_dir, exist_ok=True)
 
-    out_json = os.path.join(REPORTS_DIR, 'results.json')
+    out_json = os.path.join(reports_dir, 'results.json')
     with open(out_json, 'w', encoding='utf-8') as f:
         json.dump(result.records, f, ensure_ascii=False, indent=2)
 
-    out_md = os.path.join(REPORTS_DIR, 'UNIT_TEST_CASES.md')
+    out_md = os.path.join(reports_dir, 'UNIT_TEST_CASES.md')
     write_unit_test_cases_md(result.records, out_md)
 
     coverage_data = load_coverage_summary(args.coverage_json)
-    out_html = os.path.join(EVIDENCE_DIR, 'TEST_EXECUTION_REPORT.html')
+    out_html = os.path.join(evidence_dir, 'TEST_EXECUTION_REPORT.html')
     write_html_report(result.records, total_duration, out_html, coverage_data=coverage_data)
 
-    out_xml = os.path.join(EVIDENCE_DIR, 'junit-report.xml')
+    out_xml = os.path.join(evidence_dir, 'junit-report.xml')
     write_junit_xml(result.records, total_duration, out_xml)
 
     s1_cnt = sum(1 for r in result.records if r['sprint_scope'] == 'Sprint 1')

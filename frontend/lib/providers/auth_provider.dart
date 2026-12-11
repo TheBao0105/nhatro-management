@@ -11,6 +11,7 @@ class AuthProvider extends ChangeNotifier {
   Map<String, dynamic>? _user;
   bool _isLoading = false;
   String? _errorMessage;
+  int _sessionRevision = 0;
 
   AuthProvider() {
     ApiClient.onSessionExpired = _handleSessionExpired;
@@ -47,20 +48,30 @@ class AuthProvider extends ChangeNotifier {
 
   /// Khôi phục phiên đã lưu và xác minh token với Identity Service (/auth/me/).
   Future<void> restoreSession() async {
-    final token = await ApiClient.getAccessToken();
+    final revision = _sessionRevision;
+    final (token, savedUser) =
+        await (ApiClient.getAccessToken(), ApiClient.getSavedUser()).wait;
+    if (revision != _sessionRevision) return;
     if (token == null || token.isEmpty) {
       _setUnauthenticated();
       return;
     }
-    _user = await ApiClient.getSavedUser();
+    if (savedUser != null) {
+      _user = savedUser;
+      _status = AuthStatus.authenticated;
+      notifyListeners();
+    }
     try {
       final me = await ApiClient.get(ApiConstants.currentUser);
+      if (revision != _sessionRevision) return;
       if (me is Map<String, dynamic>) {
         _user = me;
-        await ApiClient.saveSession(access: (await ApiClient.getAccessToken())!, user: me);
+        await ApiClient.saveUser(me);
       }
+      if (revision != _sessionRevision) return;
       _status = AuthStatus.authenticated;
     } on ApiException catch (e) {
+      if (revision != _sessionRevision) return;
       if (e.isUnauthorized) {
         await ApiClient.clearSession();
         _setUnauthenticated();
@@ -73,6 +84,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> login(String username, String password) async {
+    _sessionRevision++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -91,6 +103,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _sessionRevision++;
     await ApiClient.logout();
     _setUnauthenticated();
   }
@@ -236,6 +249,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   void _setUnauthenticated() {
+    _sessionRevision++;
     _user = null;
     _status = AuthStatus.unauthenticated;
     notifyListeners();

@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest import mock
 
 import requests
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
@@ -57,6 +58,32 @@ class ContractServiceTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         res = self.client.post(f'/api/contracts/{cid}/activate/')
         self.assertEqual(res.data['status'], ContractStatus.ACTIVE)
+
+    def test_extend_expired_contract_rejects_room_with_active_contract(self):
+        expired = Contract.objects.create(
+            contract_number='EXPIRED-1', landlord_id=10, status=ContractStatus.EXPIRED,
+            **self._payload(end_date=str(self.today - timedelta(days=1)),
+                            start_date=str(self.today - timedelta(days=180))),
+        )
+        active = self.client.post('/api/contracts/', self._payload(), format='json')
+        self.assertEqual(active.status_code, status.HTTP_201_CREATED, active.data)
+        response = self.client.post(
+            f'/api/contracts/{expired.pk}/extend/',
+            {'new_end_date': str(self.today + timedelta(days=180))},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+        expired.refresh_from_db()
+        self.assertEqual(expired.status, ContractStatus.EXPIRED)
+        self.assertFalse(expired.events.exists())
+
+    def test_database_rejects_second_active_contract_for_room(self):
+        Contract.objects.create(contract_number='ACTIVE-1', landlord_id=10, **self._payload())
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Contract.objects.create(
+                contract_number='ACTIVE-2', landlord_id=11, status=ContractStatus.EXTENDED,
+                **self._payload(),
+            )
 
     def test_scope(self):
         Contract.objects.create(contract_number='X1', room_id=9, tenant_id=1, landlord_id=99,

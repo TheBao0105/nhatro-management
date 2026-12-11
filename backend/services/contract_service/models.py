@@ -8,6 +8,10 @@ class ContractStatus(models.TextChoices):
     TERMINATED = 'TERMINATED', 'Đã kết thúc / Chấm dứt'
 
 
+ACTIVE_CONTRACT_STATUSES = (ContractStatus.ACTIVE, ContractStatus.EXTENDED)
+ACTIVE_ROOM_CONSTRAINT = 'uq_contract_active_room'
+
+
 class Contract(models.Model):
     """
     SERVICE 4 — CONTRACT SERVICE: Hợp đồng thuê trọ.
@@ -45,8 +49,15 @@ class Contract(models.Model):
         verbose_name = 'Hợp đồng thuê'
         verbose_name_plural = 'Danh sách Hợp đồng thuê'
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['room_id'],
+                condition=models.Q(status__in=ACTIVE_CONTRACT_STATUSES),
+                name=ACTIVE_ROOM_CONSTRAINT,
+            ),
+        ]
 
-    ACTIVE_STATUSES = (ContractStatus.ACTIVE, ContractStatus.EXTENDED)
+    ACTIVE_STATUSES = ACTIVE_CONTRACT_STATUSES
 
     @property
     def is_active(self):

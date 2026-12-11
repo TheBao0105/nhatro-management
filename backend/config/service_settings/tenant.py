@@ -4,7 +4,7 @@ from config.common import BASE_INSTALLED_APPS, service_database, spectacular_set
 
 SERVICE_KEY = 'tenant'
 SERVICE_NAME = 'Tenant Service'
-SERVICE_PORT = 8003
+SERVICE_PORT = SERVICE_PORTS[SERVICE_KEY]
 
 INSTALLED_APPS = [
     *BASE_INSTALLED_APPS,
@@ -16,4 +16,4 @@ DATABASES = {'default': service_database(SERVICE_KEY)}
 # Service stateless: DB không có bảng auth/contenttypes (xem StatelessServiceRouter).
 DATABASE_ROUTERS = ['config.db_router.StatelessServiceRouter']
 
-SPECTACULAR_SETTINGS = spectacular_settings('Tenant Service API (:8003)', 'Hồ sơ người thuê, liên hệ, lịch sử thuê.')
+SPECTACULAR_SETTINGS = spectacular_settings(f'Tenant Service API (:{SERVICE_PORT})', 'Hồ sơ người thuê, liên hệ, lịch sử thuê.')

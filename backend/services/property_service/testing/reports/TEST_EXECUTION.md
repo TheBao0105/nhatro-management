@@ -1,5 +1,7 @@
 # TEST EXECUTION LOG — Sprint 1 / Service 2 (Property & Room)
 
+> Báo cáo lưu quy trình thử nghiệm tại ngày ghi bên dưới. Hướng dẫn chạy hiện tại dùng `testing/run_tests.py`. [Cách chạy](../README.md)
+
 ## 1. Thông tin môi trường thực thi
 
 | Hạng mục | Giá trị quan sát thực tế |

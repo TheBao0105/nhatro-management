@@ -86,25 +86,30 @@ class Property(models.Model):
     def total_rooms_count(self):
         return self.rooms.count()
 
+    def _count_rooms(self, *statuses):
+        if 'rooms' in getattr(self, '_prefetched_objects_cache', {}):
+            return sum(room.status in statuses for room in self.rooms.all())
+        return self.rooms.filter(status__in=statuses).count()
+
     @property
     def available_rooms_count(self):
-        return self.rooms.filter(status=RoomStatus.AVAILABLE).count()
+        return self._count_rooms(RoomStatus.AVAILABLE)
 
     @property
     def occupied_rooms_count(self):
-        return self.rooms.filter(status__in=[RoomStatus.OCCUPIED, RoomStatus.FULL]).count()
+        return self._count_rooms(RoomStatus.OCCUPIED, RoomStatus.FULL)
 
     @property
     def full_rooms_count(self):
-        return self.rooms.filter(status=RoomStatus.FULL).count()
+        return self._count_rooms(RoomStatus.FULL)
 
     @property
     def maintenance_rooms_count(self):
-        return self.rooms.filter(status=RoomStatus.MAINTENANCE).count()
+        return self._count_rooms(RoomStatus.MAINTENANCE)
 
     @property
     def inactive_rooms_count(self):
-        return self.rooms.filter(status=RoomStatus.INACTIVE).count()
+        return self._count_rooms(RoomStatus.INACTIVE)
 
     def save(self, *args, **kwargs):
         if not self.code:
