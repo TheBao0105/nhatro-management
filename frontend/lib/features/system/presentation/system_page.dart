@@ -16,8 +16,8 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../models/system_health_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../../dashboard/widgets/service_endpoints_dialog.dart';
-import '../../dashboard/widgets/soa_architecture_card.dart';
+import '../../dashboard/presentation/widgets/service_endpoints_dialog.dart';
+import '../../dashboard/presentation/widgets/soa_architecture_card.dart';
 
 /// ADMIN — Quản trị hệ thống (`/system`): trạng thái Gateway + 5 service, sơ đồ SOA và
 /// catalog endpoint (Gateway chỉ trả catalog cho ADMIN). Chuyển từ trang Cài đặt sang.

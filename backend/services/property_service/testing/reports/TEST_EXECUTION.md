@@ -64,9 +64,9 @@ Summary: Total=207 (PureUnit=72, API/HTTP=135 | Sprint1=188, OutOfSprint1=19), P
 Bằng chứng HTML, JUnit XML và log đã lưu tại:
 - [../evidence/coverage/index.html](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/coverage/index.html)
 - [../evidence/TEST_EXECUTION_REPORT.html](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/TEST_EXECUTION_REPORT.html)
-- [../evidence/junit-report.xml](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/junit-report.xml)
+- JUnit XML được tạo theo [hướng dẫn kiểm thử](../README.md).
 - [../evidence/test-execution.log](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/test-execution.log)
-- [../evidence/coverage_full_service2.txt](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/coverage_full_service2.txt)
+- Bảng coverage dạng văn bản được tạo cùng báo cáo JUnit.
 
 ---
 
