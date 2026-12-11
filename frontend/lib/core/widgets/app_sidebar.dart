@@ -185,6 +185,21 @@ class AppSidebar extends StatelessWidget {
                     context.go('/settings');
                   },
                 ),
+                _SidebarTile(
+                  item: SidebarNavItem(
+                    label: 'Hồ sơ cá nhân',
+                    route: RoleAccess.myPersonalProfile,
+                    icon: Icons.account_circle_outlined,
+                    port: _servicePort(RoleAccess.myPersonalProfile),
+                  ),
+                  active: _isActive(RoleAccess.myPersonalProfile),
+                  onTap: () {
+                    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+                      Navigator.of(context).pop();
+                    }
+                    context.go(RoleAccess.myPersonalProfile);
+                  },
+                ),
               ],
             ),
           ),

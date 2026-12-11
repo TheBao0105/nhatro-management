@@ -174,6 +174,7 @@ class MyPersonalProfilePage extends StatelessWidget {
               const SizedBox(height: AppSpacing.md),
               const Text('Thông tin cá nhân', style: AppTypography.sectionTitle),
               const SizedBox(height: AppSpacing.sm),
+              InfoRow('Tên đăng nhập', _s(user, 'username')),
               InfoRow('Họ', lastName),
               InfoRow('Tên', firstName),
               InfoRow('Email', email),
