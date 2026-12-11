@@ -3,6 +3,29 @@ from rest_framework import serializers
 from .models import Contract, ContractEvent, ContractStatus
 
 
+ROOM_UNAVAILABLE = 'Phòng này đang có hợp đồng hiệu lực.'
+
+
+def ensure_room_available(room_id, *, exclude_id=None):
+    contracts = Contract.objects.filter(room_id=room_id, status__in=Contract.ACTIVE_STATUSES)
+    if contracts.exclude(pk=exclude_id).exists():
+        raise serializers.ValidationError({'room_id': ROOM_UNAVAILABLE})
+
+
+class ContractExtensionSerializer(serializers.Serializer):
+    new_end_date = serializers.DateField()
+    rental_price = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    note = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, allow_null=True, trim_whitespace=False,
+    )
+
+    def to_internal_value(self, data):
+        if 'rental_price' in data and data.get('rental_price') in (None, ''):
+            data = data.copy()
+            data.pop('rental_price')
+        return super().to_internal_value(data)
+
+
 class ContractEventSerializer(serializers.ModelSerializer):
     event_type_display = serializers.CharField(source='get_event_type_display', read_only=True)
 
@@ -48,9 +71,5 @@ class ContractSerializer(serializers.ModelSerializer):
         status_value = attrs.get('status', getattr(self.instance, 'status', ContractStatus.ACTIVE))
         room_id = attrs.get('room_id', getattr(self.instance, 'room_id', None))
         if status_value in Contract.ACTIVE_STATUSES and room_id is not None:
-            clash = Contract.objects.filter(room_id=room_id, status__in=Contract.ACTIVE_STATUSES)
-            if self.instance is not None:
-                clash = clash.exclude(pk=self.instance.pk)
-            if clash.exists():
-                raise serializers.ValidationError({'room_id': 'Phòng này đang có hợp đồng hiệu lực.'})
+            ensure_room_available(room_id, exclude_id=getattr(self.instance, 'pk', None))
         return attrs

@@ -81,6 +81,10 @@ class ApiClient {
     }
   }
 
+  static Future<void> saveUser(Map<String, dynamic> user) async {
+    await (await _prefs).setString(_userKey, jsonEncode(user));
+  }
+
   static Future<void> clearSession() async {
     final prefs = await _prefs;
     await prefs.remove(_accessKey);
@@ -254,7 +258,7 @@ class ApiClient {
     } on ApiException {
       rethrow;
     } catch (e) {
-      throw ApiException('Không kết nối được tới API Gateway (${ApiConstants.gatewayUrl}).');
+      throw ApiException('Không kết nối được tới API Gateway (${ApiConstants.gatewayAddress}).');
     }
 
     dynamic decoded;

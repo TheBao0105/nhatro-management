@@ -9,6 +9,7 @@ import 'package:nhatro_frontend/core/constants/soa_services.dart';
 import 'package:nhatro_frontend/core/widgets/app_sidebar.dart';
 import 'package:nhatro_frontend/features/notification/presentation/settings_page.dart';
 import 'package:nhatro_frontend/main.dart';
+import 'package:nhatro_frontend/models/system_health_model.dart';
 import 'package:nhatro_frontend/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
@@ -104,12 +105,48 @@ void main() {
     expect(find.textContaining('DỮ LIỆU MẪU'), findsNothing);
   });
 
-  test('Frontend chỉ dùng API Gateway, không trỏ trực tiếp port 8001–8005', () {
-    expect(ApiConstants.baseUrl, startsWith(ApiConstants.gatewayUrl));
+  test('Mỗi API service dùng cùng origin với Gateway', () {
+    final gateway = Uri.parse(ApiConstants.gatewayAddress);
     for (final s in SoaServices.all) {
-      expect(s.gatewayEndpoint, startsWith(ApiConstants.baseUrl));
-      expect(s.gatewayEndpoint, isNot(contains(':${s.port}')));
+      final endpoint = gateway.resolve(s.gatewayEndpoint);
+      expect(endpoint.origin, gateway.origin);
+      expect(endpoint.path, startsWith('/api/'));
     }
+  });
+
+  testWidgets('Menu hiển thị cổng service nhận từ Gateway, kể cả khi cổng thay đổi', (tester) async {
+    _desktop(tester);
+
+    Future<void> pumpSidebar(int propertyPort) {
+      final health = SystemHealth.fromJson({
+        'gateway': {'port': 9100, 'status': 'UP'},
+        'services': [
+          {'key': 'identity', 'port': 9101},
+          {'key': 'property', 'port': propertyPort},
+          {'key': 'tenant', 'port': 9103},
+          {'key': 'contract', 'port': 9104},
+          {'key': 'billing', 'port': 9105},
+        ],
+      });
+      return tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AppSidebar(currentLocation: '/properties', role: 'ADMIN', health: health, unreadNotifications: 3),
+        ),
+      ));
+    }
+
+    await pumpSidebar(9102);
+    // Nhà trọ và Phòng thuộc cùng Property. Tài khoản/Cài đặt và Hóa đơn/Thông báo cũng chia sẻ cổng.
+    expect(find.text(':9102'), findsNWidgets(2));
+    expect(find.text(':9101'), findsNWidgets(2));
+    expect(find.text(':9103'), findsOneWidget);
+    expect(find.text(':9104'), findsOneWidget);
+    expect(find.text(':9105'), findsNWidgets(2));
+    expect(find.text(':8002'), findsNothing);
+
+    await pumpSidebar(9202);
+    expect(find.text(':9202'), findsNWidgets(2));
+    expect(find.text(':9102'), findsNothing);
   });
 
   testWidgets('Đổi mật khẩu che ký tự ở cả ba ô mật khẩu', (tester) async {

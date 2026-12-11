@@ -4,7 +4,9 @@ import '../auth/role_access.dart';
 import '../constants/api_constants.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
+import '../constants/soa_services.dart';
 import '../theme/app_typography.dart';
+import '../../models/system_health_model.dart';
 
 class SidebarNavItem {
   final String label;
@@ -30,6 +32,7 @@ class AppSidebar extends StatelessWidget {
   final int? servicesUp;
   final int? servicesTotal;
   final bool gatewayUp;
+  final SystemHealth? health;
 
   /// Vai trò người dùng: menu theo [RoleAccess.menuFor] (null / không xác định = menu TENANT).
   final String? role;
@@ -41,6 +44,7 @@ class AppSidebar extends StatelessWidget {
     this.servicesUp,
     this.servicesTotal,
     this.gatewayUp = false,
+    this.health,
     this.role,
   });
 
@@ -66,12 +70,14 @@ class AppSidebar extends StatelessWidget {
             label: m.label,
             route: m.route,
             icon: m.icon,
-            port: m.port,
+            port: _servicePort(m.route),
             badgeCount: m.route == RoleAccess.notifications && unreadNotifications > 0
                 ? unreadNotifications
                 : null,
           ),
       ];
+
+  int? _servicePort(String route) => SoaServices.forRoute(route)?.portFor(health);
 
   bool _isActive(String route) {
     if (route == RoleAccess.home) return currentLocation == RoleAccess.home;
@@ -169,7 +175,7 @@ class AppSidebar extends StatelessWidget {
                     label: RoleAccess.settingsItem.label,
                     route: RoleAccess.settingsItem.route,
                     icon: RoleAccess.settingsItem.icon,
-                    port: RoleAccess.settingsItem.port,
+                    port: _servicePort(RoleAccess.settingsItem.route),
                   ),
                   active: _isActive('/settings'),
                   onTap: () {
@@ -303,8 +309,9 @@ class _SidebarTileState extends State<_SidebarTile> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  )
-                else if (widget.item.port != null)
+                  ),
+                if (widget.item.port != null) ...[
+                  if (widget.item.badgeCount != null) const SizedBox(width: AppSpacing.xs),
                   Text(
                     ':${widget.item.port}',
                     style: AppTypography.captionSm.copyWith(
@@ -312,6 +319,7 @@ class _SidebarTileState extends State<_SidebarTile> {
                       color: widget.active ? AppColors.primary : AppColors.textMuted,
                     ),
                   ),
+                ],
               ],
             ),
           ),

@@ -6,10 +6,7 @@ class RoleMenuItem {
   final String route;
   final IconData icon;
 
-  /// Port của service sở hữu dữ liệu trang này (chỉ để hiển thị).
-  final int? port;
-
-  const RoleMenuItem(this.label, this.route, this.icon, {this.port});
+  const RoleMenuItem(this.label, this.route, this.icon);
 }
 
 /// Phân quyền truy cập trang theo vai trò (frontend).
@@ -110,9 +107,9 @@ class RoleAccess {
     if (isAdmin(role)) {
       return const [
         RoleMenuItem('Dashboard', home, Icons.bar_chart_rounded),
-        RoleMenuItem('Tài khoản', accounts, Icons.manage_accounts_outlined, port: 8001),
+        RoleMenuItem('Tài khoản', accounts, Icons.manage_accounts_outlined),
         ..._managerData,
-        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded, port: 8005),
+        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
         RoleMenuItem('Quản trị hệ thống', system, Icons.hub_outlined),
       ];
     }
@@ -120,28 +117,28 @@ class RoleAccess {
       return const [
         RoleMenuItem('Dashboard', home, Icons.bar_chart_rounded),
         ..._managerData,
-        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded, port: 8005),
+        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
       ];
     }
     return const [
       RoleMenuItem('Dashboard cá nhân', home, Icons.dashboard_outlined),
-      RoleMenuItem('Phòng đang thuê', myRoom, Icons.door_front_door_outlined, port: 8002),
-      RoleMenuItem('Hồ sơ của tôi', myProfile, Icons.badge_outlined, port: 8003),
-      RoleMenuItem('Hợp đồng của tôi', myContracts, Icons.description_outlined, port: 8004),
-      RoleMenuItem('Hóa đơn của tôi', myBills, Icons.payments_outlined, port: 8005),
-      RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded, port: 8005),
+      RoleMenuItem('Phòng đang thuê', myRoom, Icons.door_front_door_outlined),
+      RoleMenuItem('Hồ sơ của tôi', myProfile, Icons.badge_outlined),
+      RoleMenuItem('Hợp đồng của tôi', myContracts, Icons.description_outlined),
+      RoleMenuItem('Hóa đơn của tôi', myBills, Icons.payments_outlined),
+      RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
     ];
   }
 
   static const _managerData = [
-    RoleMenuItem('Nhà trọ', properties, Icons.apartment_rounded, port: 8002),
-    RoleMenuItem('Phòng', rooms, Icons.door_front_door_outlined, port: 8002),
-    RoleMenuItem('Khách thuê', tenants, Icons.people_outline_rounded, port: 8003),
-    RoleMenuItem('Hợp đồng', contracts, Icons.description_outlined, port: 8004),
-    RoleMenuItem('Hóa đơn', bills, Icons.payments_outlined, port: 8005),
+    RoleMenuItem('Nhà trọ', properties, Icons.apartment_rounded),
+    RoleMenuItem('Phòng', rooms, Icons.door_front_door_outlined),
+    RoleMenuItem('Khách thuê', tenants, Icons.people_outline_rounded),
+    RoleMenuItem('Hợp đồng', contracts, Icons.description_outlined),
+    RoleMenuItem('Hóa đơn', bills, Icons.payments_outlined),
   ];
 
-  static const settingsItem = RoleMenuItem('Cài đặt', settings, Icons.settings_outlined, port: 8001);
+  static const settingsItem = RoleMenuItem('Cài đặt', settings, Icons.settings_outlined);
 
   /// Tiêu đề trang cho thanh trên cùng.
   static String titleFor(String path) {

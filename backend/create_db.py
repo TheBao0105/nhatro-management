@@ -1,48 +1,56 @@
+import sys
+from contextlib import closing
+
 import pyodbc
-import os
-from dotenv import load_dotenv
 
-load_dotenv()
+from config.database import sql_server_database_names, sql_server_settings
 
-DATABASES_TO_CREATE = [
-    'nhatro_identity_db',
-    'nhatro_property_db',
-    'nhatro_tenant_db',
-    'nhatro_contract_db',
-    'nhatro_billing_db',
-]
+
+def _odbc_value(value):
+    return '{' + value.replace('}', '}}') + '}'
+
 
 def init_databases():
-    server = os.getenv('DB_SERVER', r'.\SQLEXPRESS')
-    driver = os.getenv('DB_DRIVER', 'ODBC Driver 17 for SQL Server')
-    trusted = os.getenv('DB_TRUSTED_CONNECTION', 'yes').lower() == 'yes'
-    user = os.getenv('DB_USER', '')
-    password = os.getenv('DB_PASSWORD', '')
+    settings = sql_server_settings()
+    database_names = dict.fromkeys(sql_server_database_names().values())
+    if any(not name.strip() or len(name.encode('utf-16-le')) > 256 for name in database_names):
+        print('SQL Server database names must have 1 to 128 UTF-16 code units.', file=sys.stderr)
+        return 1
 
-    conn_str = f"DRIVER={{{driver}}};SERVER={server};DATABASE=master;"
-    if trusted:
-        conn_str += "Trusted_Connection=yes;TrustServerCertificate=yes;"
-    else:
-        conn_str += f"UID={user};PWD={password};TrustServerCertificate=yes;"
+    server = settings['HOST']
+    if settings['PORT']:
+        server = f"{server},{settings['PORT']}"
+    options = settings['OPTIONS']
+    connection_parts = {
+        'DRIVER': options['driver'],
+        'SERVER': server,
+        'DATABASE': 'master',
+        'Trusted_Connection': settings['Trusted_Connection'],
+    }
+    if settings['Trusted_Connection'] == 'no':
+        if not settings['USER']:
+            print('DB_USER is required for SQL Server authentication.', file=sys.stderr)
+            return 1
+        connection_parts.update(UID=settings['USER'], PWD=settings['PASSWORD'])
+    connection_string = ''.join(f'{key}={_odbc_value(value)};' for key, value in connection_parts.items())
+    connection_string += options['extra_params']
 
     try:
-        conn = pyodbc.connect(conn_str, autocommit=True)
-        cursor = conn.cursor()
-        print(" Connected to SQL Server master database.")
+        with closing(pyodbc.connect(connection_string, autocommit=True)) as connection:
+            cursor = connection.cursor()
+            for name in database_names:
+                cursor.execute('SELECT name FROM sys.databases WHERE name = ?', name)
+                if cursor.fetchone():
+                    print(f'[ok] Database {ascii(name)} already exists.')
+                    continue
+                identifier = '[' + name.replace(']', ']]') + ']'
+                cursor.execute(f'CREATE DATABASE {identifier}')
+                print(f'[+] Created database {ascii(name)}.')
+    except pyodbc.Error as exc:
+        print(f'SQL Server database setup failed: {ascii(str(exc))}', file=sys.stderr)
+        return 1
+    return 0
 
-        for db_name in DATABASES_TO_CREATE:
-            cursor.execute(f"SELECT name FROM sys.databases WHERE name = '{db_name}'")
-            if not cursor.fetchone():
-                cursor.execute(f"CREATE DATABASE [{db_name}]")
-                print(f" [+] Created SOA database: {db_name}")
-            else:
-                print(f" [ok] Database {db_name} already exists.")
-
-        conn.close()
-        print(" All SOA databases are ready.")
-    except Exception as e:
-        print(f"❌ Error connecting to SQL Server: {e}")
-        print("💡 Note: If SQL Server is not running, the system will use SQLite multi-database fallback.")
 
 if __name__ == '__main__':
-    init_databases()
+    sys.exit(init_databases())

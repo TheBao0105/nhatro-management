@@ -118,7 +118,7 @@ void main() {
   testWidgets('Top bar: nhãn Gateway theo cấu hình; TENANT không có ô tìm kiếm nhanh', (tester) async {
     await openApp(tester, '/', role: 'LANDLORD');
     final bar = find.byType(AppTopBar);
-    expect(find.descendant(of: bar, matching: find.textContaining('Gateway ${ApiConstants.gatewayLabel} →')),
+    expect(find.descendant(of: bar, matching: find.text('Gateway ${ApiConstants.gatewayLabel}')),
         findsOneWidget);
     expect(find.descendant(of: bar, matching: find.byType(TextField)), findsOneWidget);
 

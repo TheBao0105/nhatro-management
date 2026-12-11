@@ -5,7 +5,7 @@ from config.common import SIMPLE_JWT as _BASE_JWT, service_database, spectacular
 
 SERVICE_KEY = 'identity'
 SERVICE_NAME = 'Identity Service'
-SERVICE_PORT = 8001
+SERVICE_PORT = SERVICE_PORTS[SERVICE_KEY]
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -57,4 +57,4 @@ import os as _os  # noqa: E402
 EXPOSE_TEST_ACCOUNTS = _os.getenv('EXPOSE_TEST_ACCOUNTS', str(DEBUG)).strip().lower() in ('1', 'true', 'yes')  # noqa: F405
 
 SPECTACULAR_SETTINGS = spectacular_settings(
-    'Identity Service API (:8001)', 'Đăng ký, đăng nhập, JWT, refresh, logout, đổi mật khẩu, quản lý tài khoản & role.')
+    f'Identity Service API (:{SERVICE_PORT})', 'Đăng ký, đăng nhập, JWT, refresh, logout, đổi mật khẩu, quản lý tài khoản & role.')

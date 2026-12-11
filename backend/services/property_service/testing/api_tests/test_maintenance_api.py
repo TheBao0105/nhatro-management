@@ -12,6 +12,7 @@ from rest_framework import status
 
 from common.testing import jwt_client, patch_tenant_links, tenant_link
 from services.property_service.models import (
+    MaintenanceRequest,
     MaintenanceStatus,
     Property,
     PropertyStatus,
@@ -85,6 +86,35 @@ class MaintenanceAPIPipelineTests(TestCase):
         self.assertGreaterEqual(len(res.data), 4)
         res = self.client.get(f'/api/maintenance/{maint_id}/history/')
         self.assertGreaterEqual(len(res.data), 4)
+
+    @override_settings(SPRINT_FEATURE_LOCK=False)
+    def test_edit_and_transition_are_atomic(self):
+        maintenance = MaintenanceRequest.objects.create(
+            room=self.room, title='Kiểm tra đường điện',
+        )
+        url = f'/api/maintenance/{maintenance.pk}/'
+
+        response = self.client.patch(
+            url, {'title': 'Sửa đường điện', 'new_status': 'IN_PROGRESS'}, format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        maintenance.refresh_from_db()
+        self.room.refresh_from_db()
+        self.assertEqual(maintenance.title, 'Sửa đường điện')
+        self.assertEqual(maintenance.status, MaintenanceStatus.IN_PROGRESS)
+        self.assertEqual(self.room.status, RoomStatus.MAINTENANCE)
+        history_count = maintenance.histories.count()
+
+        maintenance.status = MaintenanceStatus.COMPLETED
+        maintenance.save(update_fields=['status'])
+        response = self.client.patch(
+            url, {'title': 'Không được lưu', 'new_status': 'IN_PROGRESS'}, format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+        maintenance.refresh_from_db()
+        self.assertEqual(maintenance.title, 'Sửa đường điện')
+        self.assertEqual(maintenance.status, MaintenanceStatus.COMPLETED)
+        self.assertEqual(maintenance.histories.count(), history_count)
 
     @override_settings(SPRINT_FEATURE_LOCK=False)
     def test_maintenance_start_complete_restores_previous_status(self):

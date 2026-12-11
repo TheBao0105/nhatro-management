@@ -1,5 +1,7 @@
 # BÁO CÁO TỐI ƯU HÓA BỘ UNIT TEST — SERVICE 2 (PROPERTY & ROOM)
 
+> Báo cáo ghi lại quy trình trước khi chuyển runner sang Python. Dùng `testing/run_tests.py` để tạo báo cáo mới. [Cách chạy](../README.md)
+
 > Tài liệu này ghi nhận toàn bộ quá trình phân tích, phân tách cấp độ kiểm thử (**Pure Unit Test** vs **API / HTTP Test**), gộp các test vụn bằng kỹ thuật parameterized (`subTest`) và kết quả kiểm chứng thực tế của **Service 2 — Property & Room** (`backend/services/property_service/testing/`).
 
 ---

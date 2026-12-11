@@ -1,6 +1,6 @@
 # 🏢 HỆ THỐNG QUẢN LÝ NHÀ TRỌ (SOA — API GATEWAY + 5 SERVICES)
 
-- **Frontend**: Flutter Web (Provider, go_router, Material 3, giao diện SaaS) — chỉ giao tiếp với **API Gateway :8000**
+- **Frontend**: Flutter Web (Provider, go_router, Material 3), gửi request API qua **API Gateway :8000**
 - **Backend**: Django REST Framework + SimpleJWT — 1 Gateway + 5 service, **mỗi service 1 process, 1 port, 1 database**
 - **Database**: Microsoft SQL Server (mssql-django) hoặc SQLite (`DB_ENGINE=sqlite`)
 
@@ -35,12 +35,12 @@ API Gateway :8000  ── /api/system/health/      (kiểm tra /health/ của 5 
 - Mỗi service chạy với settings riêng (`backend/config/service_settings/<service>.py`): chỉ cài app của nó và chỉ có database của nó → không thể truy vấn model của service khác.
 - Liên kết giữa service bằng **ID** (`owner_id`, `room_id`, `tenant_id`, `contract_id`, `user_id`), không có Foreign Key chéo.
 - Xác thực **stateless**: Identity ký JWT có claim `role`, `username`, `full_name`, `is_superuser`; các service khác chỉ xác minh chữ ký (cùng `JWT_SIGNING_KEY`), không đọc DB Identity.
-- CORS chỉ bật ở Gateway → trình duyệt không gọi trực tiếp được 8001–8005.
+- Flutter gửi request API qua Gateway. Khi chạy với `--web`, mỗi cổng service cũng phục vụ trang điều hướng đến giao diện của service đó.
 - Gateway xử lý service lỗi: không kết nối được → `503`, quá thời gian → `504` (timeout cấu hình bằng `GATEWAY_CONNECT_TIMEOUT` / `GATEWAY_READ_TIMEOUT`).
 - `backend/common/` là thư viện hạ tầng dùng chung (health check, đọc role từ JWT) — không chứa model nghiệp vụ.
 
 **Phân quyền (kiểm tra ở backend)**
-- `ADMIN` / `STAFF`: toàn bộ dữ liệu. `LANDLORD`: chỉ nhà trọ/phòng/bảo trì/hợp đồng/hóa đơn của mình. `TENANT`: chỉ xem phòng còn hoạt động (ẩn thông tin cá nhân người đang thuê), báo bảo trì và xem/hủy yêu cầu do mình tạo.
+- `ADMIN`: toàn bộ dữ liệu. `LANDLORD`: dữ liệu thuộc phạm vi quản lý của mình. `TENANT`: xem phòng đang thuê, báo bảo trì và xem hoặc hủy yêu cầu do mình tạo. Tài khoản `STAFF` cũ có quyền giới hạn như `TENANT`.
 - Đăng ký công khai chỉ được chọn `LANDLORD` hoặc `TENANT`. Người dùng không thể tự đổi `role`, `is_active`, `username` qua `/api/auth/me/`.
 - `/api/users/`: chỉ `ADMIN` được đổi `role`/`is_active` và xóa tài khoản; `LANDLORD` chỉ được tạo tài khoản `TENANT`.
 
@@ -58,7 +58,7 @@ pip install -r requirements.txt
 # Cấu hình: sao chép .env.example -> .env, đặt SECRET_KEY; khi phát triển đặt DEBUG=True
 # (mặc định DEBUG=False; thiếu SECRET_KEY khi DEBUG=False thì service không khởi động)
 
-# (SQL Server) tạo 5 database nếu chưa có
+# (SQL Server) tạo các database từ cấu hình DB_NAME_* trong .env
 python create_db.py
 
 # Migrate DB của từng service + chạy Gateway và 5 service
@@ -82,6 +82,8 @@ cd api_gateway && python manage.py runserver 8000
 > `property_service/0002_merge_soa_maintenance_fields` chỉ **thêm cột** (`reported_by_id`, `previous_room_status`,
 > `started_at` cho bảo trì; `initial_electric_reading`, `initial_water_reading` cho phòng) và trạng thái phòng `RESERVED`,
 > không xóa dữ liệu. Người dùng cần **đăng nhập lại** để nhận JWT có claim `role`.
+> Migration `contract_service/0003_one_active_contract_per_room` giới hạn mỗi phòng ở một hợp đồng hiệu lực.
+> Nếu phát hiện phòng có hợp đồng trùng, migration sẽ dừng và báo `room_id` để xử lý dữ liệu trước khi chạy lại.
 
 ### 2. Kiểm tra
 
@@ -93,7 +95,32 @@ DB_ENGINE=sqlite python run_tests.py   # test từng service với settings riê
 - Trạng thái hệ thống: `http://127.0.0.1:8000/api/system/health/`
 - Swagger của từng service: `http://127.0.0.1:800X/api/docs/`
 
-### 3. Frontend
+### 3. Frontend Web theo cổng service
+
+Từ thư mục gốc, sau khi đã cài dependencies và migrate database:
+
+```powershell
+.\run_all.bat --web
+```
+
+Lệnh build Flutter Web rồi khởi động Gateway và năm service. Mở
+[Dashboard](http://127.0.0.1:8000/). Khi chuyển trang, thanh địa chỉ đổi sang cổng của
+service, ví dụ [Tài khoản](http://127.0.0.1:8001/accounts) và [Phòng](http://127.0.0.1:8002/rooms).
+Các trang dùng cùng phiên Flutter tại Gateway, và các lệnh gọi API vẫn đi qua Gateway.
+Cổng lấy từ `GATEWAY_PORT` và cổng trong các biến `*_SERVICE_URL` của `backend/.env`.
+Dùng `PROPERTY_SERVICE_URL=http://127.0.0.1:8102` nếu muốn chuyển Nhà trọ và Phòng
+sang cổng `8102`. Sau khi khởi động lại backend và tải lại trang, menu sẽ hiển thị
+`:8102` và bấm **Nhà trọ** sẽ mở `localhost:8102/properties`. Flutter nhận cổng
+lúc chạy từ Gateway, nên các service không cần truyền cổng khi build Flutter.
+Dùng cùng một hostname khi mở các cổng để trình duyệt dùng chung phiên.
+Project giữ các cấu hình Flutter Web, Android, iOS và macOS. Các runner desktop Windows và Linux đã được bỏ.
+
+### Chạy Flutter riêng để phát triển giao diện
+
+Nếu backend đang chạy với `--web`, bấm một mục service từ Flutter dev server trên
+localhost cũng chuyển thanh địa chỉ sang cổng của service. Ví dụ **Nhà trọ** mở
+`http://localhost:8002/properties`. Phiên đăng nhập được lưu riêng theo địa chỉ
+trình duyệt, nên có thể cần đăng nhập một lần khi chuyển từ cổng Flutter sang Gateway.
 
 ```bash
 cd frontend
@@ -104,8 +131,8 @@ flutter run -d chrome --dart-define=API_GATEWAY_URL=http://192.168.1.10:8000
 flutter analyze && flutter test
 ```
 
-Ứng dụng yêu cầu **đăng nhập** (JWT qua Gateway, tự làm mới access token bằng refresh token). Khi không kết nối được
-Gateway, giao diện hiển thị **dữ liệu mẫu** kèm cảnh báo rõ ràng.
+Ứng dụng yêu cầu **đăng nhập** và tự làm mới access token qua Gateway. Khi Gateway gặp lỗi, giao diện hiển thị
+trạng thái lỗi và giữ dữ liệu đã tải trong phiên hiện tại nếu có.
 
 ---
 
@@ -162,7 +189,6 @@ nhatro_management/
 │   │   ├── tenant_service/          # SERVICE 3 :8003
 │   │   ├── contract_service/        # SERVICE 4 :8004
 │   │   └── billing_notification_service/ # SERVICE 5 :8005
-│   ├── templates/                   # portal.html / api_docs.html cũ (không còn được định tuyến, xem bên dưới)
 │   ├── create_db.py
 │   ├── run_all_services.py          # Chạy Gateway + 5 service
 │   ├── run_tests.py                 # Test từng service độc lập + Gateway
@@ -179,10 +205,7 @@ nhatro_management/
 
 ## 🧭 LỘ TRÌNH / HẠN CHẾ HIỆN TẠI
 
-- **Sprint 1 — Tenant / Contract / Billing / Notification**: hoàn thiện ở mức backend (service độc lập, database riêng,
-  URL/port riêng, API, health check, định tuyến qua API Gateway). Frontend của các service này sẽ được triển khai và
-  hoàn thiện trong Sprint tiếp theo. Dashboard đã lấy số liệu thật của các service này qua `/api/dashboard/summary/`.
-- `backend/templates/portal.html` & `api_docs.html` (giao diện web tổng hợp cũ trên :8000) gọi thẳng các port 8001–8005
-  nên không còn được phục vụ sau khi :8000 chuyển thành API Gateway.
+- Các màn hình bảo trì, người thuê, hợp đồng và hóa đơn tuân theo khóa tính năng Sprint. Để mở các thao tác ghi đã
+  khóa, đặt `SPRINT_FEATURE_LOCK=False` ở backend và build Flutter với `--dart-define=SPRINT_FEATURE_LOCK=false`.
 - Thông tin CCCD/địa chỉ hiện vẫn nằm trên `User` (Identity) và đồng thời có trong `TenantProfile`; sẽ chuyển hẳn sang Tenant Service.
 - Đồng bộ giữa service (vd. ký hợp đồng → phòng OCCUPIED, gửi thông báo hợp đồng/bảo trì) hiện làm thủ công qua API; bước sau: event/message bus hoặc gọi API nội bộ có xác thực service-to-service.

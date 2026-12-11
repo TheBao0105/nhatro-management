@@ -4,7 +4,7 @@ from config.common import BASE_INSTALLED_APPS, service_database, spectacular_set
 
 SERVICE_KEY = 'property'
 SERVICE_NAME = 'Property & Maintenance Service'
-SERVICE_PORT = 8002
+SERVICE_PORT = SERVICE_PORTS[SERVICE_KEY]
 
 INSTALLED_APPS = [
     *BASE_INSTALLED_APPS,
@@ -16,4 +16,4 @@ DATABASES = {'default': service_database(SERVICE_KEY)}
 # Service stateless: DB không có bảng auth/contenttypes (xem StatelessServiceRouter).
 DATABASE_ROUTERS = ['config.db_router.StatelessServiceRouter']
 
-SPECTACULAR_SETTINGS = spectacular_settings('Property & Maintenance Service API (:8002)', 'Nhà trọ, phòng trọ, bảo trì.')
+SPECTACULAR_SETTINGS = spectacular_settings(f'Property & Maintenance Service API (:{SERVICE_PORT})', 'Nhà trọ, phòng trọ, bảo trì.')

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:nhatro_frontend/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/models/app_models.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
@@ -147,6 +148,40 @@ void main() {
     repo.resetAfterLogout();
     await _loginAs('B');
   }
+
+  test('Trang Nhà trọ hiển thị dữ liệu trước khi health probe hoàn tất', () async {
+    final health = gw.hold('', '/api/system/health/');
+    final loading = repo.loadPage({
+      DataSection.properties, DataSection.rooms, DataSection.notifications,
+    });
+    while (!repo.sectionState(DataSection.properties).isLoaded) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(repo.properties.single.code, 'NT-A1');
+    expect(repo.isBackendConnected, isTrue);
+    expect(gw.calls.where((call) => call.startsWith('GET /api/')).length, 4);
+    expect(repo.sectionState(DataSection.contracts).status, LoadStatus.notLoaded);
+    health.complete();
+    await loading;
+    await repo.loadPage({DataSection.properties, DataSection.rooms});
+    expect(gw.calls.where((call) => call.startsWith('GET /api/properties/')).length, 1);
+  });
+
+  test('Phiên có hồ sơ đã lưu mở giao diện trong lúc kiểm tra Identity', () async {
+    await ApiClient.saveSession(access: 'access-A', user: {'role': 'ADMIN', 'username': 'A'});
+    final profile = gw.hold('A', '/api/auth/me/');
+    gw.overrides['/api/auth/me/'] = (_) => _json({'role': 'LANDLORD', 'username': 'A'});
+    final auth = AuthProvider();
+    addTearDown(auth.dispose);
+    final restoring = auth.restoreSession();
+    while (!auth.isAuthenticated) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(auth.role, 'ADMIN');
+    profile.complete();
+    await restoring;
+    expect(auth.role, 'LANDLORD');
+  });
 
   test('1. Tất cả service hoạt động: mọi nhóm Loaded với dữ liệu thật', () async {
     expect(repo.sectionState(DataSection.properties).status, LoadStatus.notLoaded);

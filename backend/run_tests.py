@@ -30,7 +30,7 @@ def main():
         code = subprocess.call([sys.executable, 'manage.py', 'test', label, '-v', '1'], cwd=cwd, env=env)
         if code != 0:
             failed.append(name)
-    print('\n' + ('✅ Tất cả test đều pass.' if not failed else f'❌ Test lỗi: {", ".join(failed)}'))
+    print('\n' + ('All tests passed.' if not failed else f'Test suites failed: {", ".join(failed)}'))
     return 1 if failed else 0
 
 

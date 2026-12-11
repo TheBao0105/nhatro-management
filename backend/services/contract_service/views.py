@@ -1,18 +1,21 @@
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.utils.dateparse import parse_date
-from rest_framework import permissions, status, viewsets
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from common.auth import IsManagerRole, get_user_id, is_admin, is_landlord
 from common.service_client import own_tenant_ids
 from common.sprint import SprintFeatureLock
-from .models import Contract, ContractEvent, ContractEventType, ContractStatus
-from .serializers import ContractEventSerializer, ContractSerializer
+from .models import ACTIVE_ROOM_CONSTRAINT, Contract, ContractEvent, ContractEventType, ContractStatus
+from .serializers import (
+    ROOM_UNAVAILABLE, ContractEventSerializer, ContractExtensionSerializer,
+    ContractSerializer, ensure_room_available,
+)
 
 
 def scoped_contracts(user):
@@ -56,6 +59,8 @@ class ContractViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = scoped_contracts(self.request.user)
+        if self.action in ('update', 'partial_update', 'activate', 'extend', 'terminate'):
+            queryset = queryset.select_for_update()
         params = self.request.query_params
         if params.get('status') and params['status'] != 'ALL':
             if params['status'] == 'ACTIVE_ALL':
@@ -71,15 +76,30 @@ class ContractViewSet(viewsets.ModelViewSet):
         ContractEvent.objects.create(
             contract=contract, event_type=event_type, actor_id=get_user_id(self.request.user), **kwargs)
 
+    def _save_contract(self, save, **kwargs):
+        try:
+            return save(**kwargs)
+        except IntegrityError as exc:
+            # SQL Server reports the index name; SQLite reports the duplicate column.
+            detail = str(exc)
+            if ACTIVE_ROOM_CONSTRAINT in detail or 'UNIQUE constraint failed: contract_service_contract.room_id' in detail:
+                raise serializers.ValidationError({'room_id': ROOM_UNAVAILABLE}) from exc
+            raise
+
     @transaction.atomic
     def perform_create(self, serializer):
         number = serializer.validated_data.get('contract_number') or _generate_contract_number()
-        contract = serializer.save(landlord_id=get_user_id(self.request.user), contract_number=number)
+        contract = self._save_contract(
+            serializer.save, landlord_id=get_user_id(self.request.user), contract_number=number,
+        )
         self._log(contract, ContractEventType.CREATED, new_end_date=contract.end_date)
 
     @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        contract = serializer.save()
+        contract = self._save_contract(serializer.save)
         self._log(contract, ContractEventType.UPDATED)
 
     def _bad(self, message):
@@ -91,10 +111,9 @@ class ContractViewSet(viewsets.ModelViewSet):
         contract = self.get_object()
         if contract.status != ContractStatus.DRAFT:
             return self._bad('Chỉ kích hoạt được hợp đồng ở trạng thái DRAFT.')
-        if Contract.objects.filter(room_id=contract.room_id, status__in=Contract.ACTIVE_STATUSES).exists():
-            return self._bad('Phòng này đang có hợp đồng hiệu lực.')
+        ensure_room_available(contract.room_id, exclude_id=contract.pk)
         contract.status = ContractStatus.ACTIVE
-        contract.save(update_fields=['status', 'updated_at'])
+        self._save_contract(contract.save, update_fields=['status', 'updated_at'])
         self._log(contract, ContractEventType.ACTIVATED)
         return Response(self.get_serializer(contract).data)
 
@@ -104,17 +123,20 @@ class ContractViewSet(viewsets.ModelViewSet):
         contract = self.get_object()
         if not contract.is_active and contract.status != ContractStatus.EXPIRED:
             return self._bad('Chỉ gia hạn được hợp đồng đang hiệu lực hoặc vừa hết hạn.')
-        new_end = parse_date(str(request.data.get('new_end_date', '')))
-        if not new_end or new_end <= contract.end_date:
+        extension = ContractExtensionSerializer(data=request.data)
+        extension.is_valid(raise_exception=True)
+        data = extension.validated_data
+        new_end = data['new_end_date']
+        if new_end <= contract.end_date:
             return self._bad('new_end_date (YYYY-MM-DD) phải sau ngày kết thúc hiện tại.')
+        ensure_room_available(contract.room_id, exclude_id=contract.pk)
         old_end = contract.end_date
         contract.end_date = new_end
-        if request.data.get('rental_price') not in (None, ''):
-            contract.rental_price = request.data['rental_price']
+        contract.rental_price = data.get('rental_price', contract.rental_price)
         contract.status = ContractStatus.EXTENDED
-        contract.save()
+        self._save_contract(contract.save)
         self._log(contract, ContractEventType.EXTENDED, old_end_date=old_end, new_end_date=new_end,
-                  note=request.data.get('note'))
+                  note=data.get('note'))
         contract.refresh_from_db()
         return Response(self.get_serializer(contract).data)
 

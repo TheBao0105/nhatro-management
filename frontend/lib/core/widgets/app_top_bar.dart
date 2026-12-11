@@ -7,6 +7,7 @@ import '../constants/app_spacing.dart';
 import '../constants/soa_services.dart';
 import '../theme/app_typography.dart';
 import '../utils/responsive.dart';
+import '../../models/system_health_model.dart';
 import 'status_badge.dart';
 
 class AppTopBar extends StatelessWidget {
@@ -14,6 +15,7 @@ class AppTopBar extends StatelessWidget {
   final String userName;
   final String userRole;
   final int unreadNotifications;
+  final SystemHealth? health;
   final ValueChanged<String>? onGlobalSearch;
   final VoidCallback? onSyncApi;
   final VoidCallback? onLogout;
@@ -24,6 +26,7 @@ class AppTopBar extends StatelessWidget {
     required this.userName,
     required this.userRole,
     required this.unreadNotifications,
+    this.health,
     this.onGlobalSearch,
     this.onSyncApi,
     this.onLogout,
@@ -37,8 +40,10 @@ class AppTopBar extends StatelessWidget {
     // Tablet (768–1199) thiếu chỗ cho nhãn định tuyến + ô tìm kiếm: chỉ hiện trên desktop.
     final isDesktop = AppResponsive.isDesktop(context);
     final activeService = SoaServices.forRoute(currentLocation);
-    // Flutter chỉ gọi Gateway; nhãn cho biết Gateway định tuyến tới service nào.
-    final routeLabel = 'Gateway ${ApiConstants.gatewayLabel} → ${activeService.shortName} :${activeService.port}';
+    final servicePort = activeService?.portFor(health);
+    final portLabel = servicePort == null ? '' : ' :$servicePort';
+    final gateway = 'Gateway ${ApiConstants.gatewayLabel}';
+    final routeLabel = activeService == null ? gateway : '$gateway → ${activeService.shortName}$portLabel';
 
     return Container(
       height: AppSpacing.topBarHeight,

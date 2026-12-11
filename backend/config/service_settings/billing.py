@@ -4,7 +4,7 @@ from config.common import BASE_INSTALLED_APPS, service_database, spectacular_set
 
 SERVICE_KEY = 'billing'
 SERVICE_NAME = 'Billing & Notification Service'
-SERVICE_PORT = 8005
+SERVICE_PORT = SERVICE_PORTS[SERVICE_KEY]
 
 INSTALLED_APPS = [
     *BASE_INSTALLED_APPS,
@@ -16,4 +16,4 @@ DATABASES = {'default': service_database(SERVICE_KEY)}
 # Service stateless: DB không có bảng auth/contenttypes (xem StatelessServiceRouter).
 DATABASE_ROUTERS = ['config.db_router.StatelessServiceRouter']
 
-SPECTACULAR_SETTINGS = spectacular_settings('Billing & Notification Service API (:8005)', 'Hóa đơn, công nợ, thông báo.')
+SPECTACULAR_SETTINGS = spectacular_settings(f'Billing & Notification Service API (:{SERVICE_PORT})', 'Hóa đơn, công nợ, thông báo.')

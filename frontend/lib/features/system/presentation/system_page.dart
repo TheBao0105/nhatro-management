@@ -123,7 +123,10 @@ class _SystemPageState extends State<SystemPage> {
                   AppTableColumn(
                     label: 'PORT',
                     width: 110,
-                    cellBuilder: (s) => CodeBadge(':${s.port}'),
+                    cellBuilder: (s) {
+                      final port = s.portFor(repo.systemHealth);
+                      return CodeBadge(port == null ? '—' : ':$port');
+                    },
                   ),
                   AppTableColumn(
                     label: 'ENDPOINT (QUA GATEWAY)',

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/constants/soa_services.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_select.dart';
@@ -13,8 +14,9 @@ import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../shared/services/app_data_repository.dart';
 
-/// ADMIN — Quản lý tài khoản toàn hệ thống (`/accounts`, Identity Service :8001).
+/// ADMIN — Quản lý tài khoản toàn hệ thống (`/accounts`, Identity Service).
 /// Chuyển từ trang Cài đặt sang trang riêng. LANDLORD tạo tài khoản khách thuê ngay trong form
 /// hồ sơ người thuê (/tenants), không dùng trang này.
 class AccountsPage extends StatefulWidget {
@@ -223,6 +225,9 @@ class _AccountsPageState extends State<AccountsPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final health = context.watch<AppDataRepository?>()?.systemHealth;
+    final identityPort = SoaServices.identity.portFor(health);
+    final serviceLabel = identityPort == null ? 'Identity' : 'Identity :$identityPort';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -243,15 +248,15 @@ class _AccountsPageState extends State<AccountsPage> {
                     spacing: AppSpacing.md,
                     runSpacing: AppSpacing.sm,
                     children: [
-                      const Column(
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Danh sách tài khoản (Identity :8001)',
+                            'Danh sách tài khoản ($serviceLabel)',
                             style: AppTypography.sectionTitle,
                           ),
-                          SizedBox(height: 4),
-                          Text(
+                          const SizedBox(height: 4),
+                          const Text(
                             'ADMIN quản lý toàn bộ tài khoản và vai trò của hệ thống.',
                             style: AppTypography.caption,
                           ),
