@@ -19,8 +19,8 @@ import '../../../providers/auth_provider.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
 import '../../tenant_portal/presentation/tenant_dashboard.dart';
-import '../widgets/service_endpoints_dialog.dart';
-import '../widgets/soa_architecture_card.dart';
+import 'widgets/service_endpoints_dialog.dart';
+import 'widgets/soa_architecture_card.dart';
 import 'widgets/monthly_revenue_chart.dart';
 import 'widgets/room_ratio_chart.dart';
 

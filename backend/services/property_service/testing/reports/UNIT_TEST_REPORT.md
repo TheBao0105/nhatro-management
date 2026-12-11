@@ -68,7 +68,7 @@ Bộ **`207` tests** (`72` Pure Unit + `135` API/HTTP) đạt **100% Statement C
 Báo cáo HTML Coverage và Evidence thực tế:
 - HTML Coverage (`207` tests): [../evidence/coverage/index.html](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/coverage/index.html)
 - HTML Test Execution Report (`207` tests): [../evidence/TEST_EXECUTION_REPORT.html](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/TEST_EXECUTION_REPORT.html)
-- JUnit XML Report (`207` tests): [../evidence/junit-report.xml](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/junit-report.xml)
+- Bản JUnit XML của lần chạy hiện tại được tạo theo [hướng dẫn kiểm thử](../README.md).
 - Verbose Execution Log (`207` tests): [../evidence/test-execution.log](file:///c:/Users/Asus/.gemini/antigravity/scratch/nhatro_management/backend/services/property_service/testing/evidence/test-execution.log)
 
 ---

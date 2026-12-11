@@ -1,7 +1,7 @@
 from unittest import mock
 
 import requests
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework import status
@@ -12,7 +12,12 @@ from services.identity_service.serializers import CustomTokenObtainPairSerialize
 
 User = get_user_model()
 
-class IdentityServiceTests(TestCase):
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+class IdentityTestCase(TestCase):
+    """Use a fast password hasher for Identity test data."""
+
+
+class IdentityServiceTests(IdentityTestCase):
     databases = {'default'}
 
     def setUp(self):
@@ -96,7 +101,7 @@ class IdentityServiceTests(TestCase):
         self.assertEqual(res.data['port'], 8001)
 
 
-class IdentityPermissionPolicyTests(TestCase):
+class IdentityPermissionPolicyTests(IdentityTestCase):
     """Chống leo quyền: role / is_active chỉ ADMIN được thay đổi."""
     databases = {'default'}
 
@@ -188,7 +193,6 @@ class IdentityPermissionPolicyTests(TestCase):
         self.assertEqual(user.role, UserRole.LANDLORD)
 
     def test_test_accounts_endpoint_hidden_when_not_debug(self):
-        from django.test import override_settings
         with override_settings(EXPOSE_TEST_ACCOUNTS=False):
             self.assertEqual(APIClient().get('/api/auth/test-users/').status_code, status.HTTP_404_NOT_FOUND)
         with override_settings(EXPOSE_TEST_ACCOUNTS=True):
@@ -197,7 +201,7 @@ class IdentityPermissionPolicyTests(TestCase):
             self.assertNotIn('ADMIN', [a['role'] for a in res.data['test_accounts']])
 
 
-class PublicRegisterTests(TestCase):
+class PublicRegisterTests(IdentityTestCase):
     """Chặng 3 — Đăng ký công khai POST /api/auth/register/ (màn hình RegisterPage)."""
     databases = {'default'}
     URL = '/api/auth/register/'
@@ -263,7 +267,7 @@ class PublicRegisterTests(TestCase):
         self.assertFalse(User.objects.filter(username__startswith='tu_').exists())
 
 
-class IdentityRoleScopeTests(TestCase):
+class IdentityRoleScopeTests(IdentityTestCase):
     """W1 (STAFF) + W2 (LANDLORD chỉ quản lý TENANT thuộc phạm vi nhà trọ của mình)."""
     databases = {'default'}
 
@@ -374,7 +378,7 @@ class IdentityRoleScopeTests(TestCase):
                          status.HTTP_404_NOT_FOUND)
 
 
-class IdentityUnitTests(TestCase):
+class IdentityUnitTests(IdentityTestCase):
     """[PURE UNIT TEST] Kiểm thử trực tiếp Model User, Permissions và Serializers của Service 1 (không qua HTTP)."""
     databases = {'default'}
 
@@ -926,7 +930,7 @@ class IdentityUnitTests(TestCase):
             CustomTokenRefreshSerializer(data={'refresh': str(valid_refresh)}).is_valid(raise_exception=True)
 
 
-class IdentityBugVerificationApiTests(TestCase):
+class IdentityBugVerificationApiTests(IdentityTestCase):
     """[API/HTTP TEST] Kiểm thử xác nhận các bug nghiệp vụ & bảo mật đã sửa của Service 1 (ID-BUG-01..ID-BUG-06)."""
     databases = {'default'}
 

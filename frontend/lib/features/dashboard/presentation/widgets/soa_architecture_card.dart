@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/api_constants.dart';
-import '../../../core/constants/soa_services.dart';
-import '../../../models/system_health_model.dart';
+import '../../../../core/constants/api_constants.dart';
+import '../../../../core/constants/soa_services.dart';
+import '../../../../models/system_health_model.dart';
 
 /// Thẻ "Kiến trúc SOA": hiển thị trạng thái THỰC TẾ do API Gateway kiểm tra.
 /// UP -> xanh, DOWN -> đỏ, UNKNOWN -> xám.

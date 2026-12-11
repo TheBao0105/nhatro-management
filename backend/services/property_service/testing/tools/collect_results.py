@@ -1,30 +1,4 @@
-"""
-Automated Test Execution & Evidence Generator for Sprint 1 - Service 2 (Property & Room).
-
-Location: `backend/services/property_service/testing/tools/collect_results.py`
-Capabilities:
-1. Executes all 220 tests in `services.property_service`:
-   - 78 Pure Unit Tests in `testing/unit_tests/`:
-     * Models (`test_models.py`): 16 tests (`S2-MOD-001`..`016`)
-     * Serializers (`test_serializers.py`): 21 tests (`S2-SER-001`..`021`)
-     * Validators / Utilities (`test_services.py` -> `ParseHelperTests`, `ActorNameTests`): 7 tests (`S2-UTL-001`..`007`)
-     * Services / Business Logic (`test_services.py` -> `ScopedQuerysetTests`, `MaintenanceViewSetUnitTests`): 22 tests (`S2-BIZ-001`..`022`)
-     * Permissions & JWT Config (`test_permissions.py` -> `PermissionClassUnitTests`): 12 tests (`S2-PERM-001`..`011`, `S2-SEC-018`)
-   - 142 API / HTTP Tests in `testing/api_tests/`:
-     * Property & Room CRUD / Status API (`test_views.py`): 71 tests (`S2-API-001`..`071`)
-     * Search / Filter / Sort API (`test_search_filter.py`): 42 tests (`S2-FLT-001`..`042`)
-     * JWT Auth & RBAC Security API (`test_permissions_api.py`): 25 tests (`S2-SEC-009`..`017`, `S2-SEC-019`..`034`)
-     * Maintenance HTTP Pipeline API (`test_maintenance_api.py`): 4 tests (`S2-MAPI-001`..`004`)
-   Breakdown by Sprint Scope:
-   - 201 in-scope Sprint 1 tests (`65` Pure Unit Tests + `136` API/HTTP Tests)
-   - 19 out-of-Sprint-1 Maintenance tests (`13` Pure Unit Tests + `6` API/HTTP Tests)
-2. Supports `--sprint1-only`, `--unit-only`, `--api-only`, and `--coverage-json` modes.
-3. Generates:
-   - `backend/services/property_service/testing/reports/results.json`
-   - `backend/services/property_service/testing/reports/UNIT_TEST_CASES.md`
-   - `backend/services/property_service/testing/evidence/TEST_EXECUTION_REPORT.html`
-   - `backend/services/property_service/testing/evidence/junit-report.xml`
-"""
+"""Run the Property Django suite and generate evidence from the current results."""
 import argparse
 import datetime
 import html
@@ -35,6 +9,8 @@ import sys
 import time
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.dom import minidom
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -624,6 +600,22 @@ def load_coverage_summary(coverage_json_path):
     }
 
 
+def measured_coverage(coverage_json_path):
+    if coverage_json_path:
+        return load_coverage_summary(coverage_json_path)
+    try:
+        from coverage import Coverage
+    except ImportError:
+        return None
+    active = Coverage.current()
+    if active is None:
+        return None
+    with TemporaryDirectory(prefix='property-coverage-json-') as directory:
+        output = Path(directory) / 'coverage.json'
+        active.json_report(outfile=str(output))
+        return load_coverage_summary(output)
+
+
 def write_junit_xml(records, total_duration, xml_path):
     os.makedirs(os.path.dirname(xml_path), exist_ok=True)
     suites_by_mod = {}
@@ -967,6 +959,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
     if coverage_data:
         totals_cov = coverage_data['totals']
         cov_card_value = f'{totals_cov["stmt_pct"]}% / {totals_cov["branch_pct"]}%'
+        cov_card_detail = f'{totals_cov["num_statements"]} statements, {totals_cov["num_branches"]} branches'
         cov_ver = html.escape(str(coverage_data['version']))
         cov_rows = []
         for f_info in coverage_data['files']:
@@ -979,7 +972,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
                 f'<td style="text-align:right">{f_info["num_branches"]}</td>'
                 f'<td style="text-align:right">{f_info["num_partial_branches"]}</td>'
                 f'<td style="text-align:right"><strong>{html.escape(f_info["percent_covered_display"])}%</strong></td>'
-                f'<td>Không có (0 dòng, 0 nhánh thiếu)</td>'
+                f'<td>{f_info["missing_lines"]} dòng thiếu, {f_info["num_partial_branches"]} nhánh một phần</td>'
                 f'</tr>'
             )
         cov_rows.append(
@@ -992,7 +985,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
             f'<td style="text-align:right">{totals_cov["num_partial_branches"]}</td>'
             f'<td style="text-align:right">{html.escape(totals_cov["total_pct"])}% '
             f'(Stmt {html.escape(totals_cov["stmt_pct"])}% / Branch {html.escape(totals_cov["branch_pct"])}%)</td>'
-            f'<td>Không có (0 dòng, 0 nhánh thiếu)</td>'
+            f'<td>{totals_cov["missing_lines"]} dòng thiếu, {totals_cov["num_partial_branches"]} nhánh một phần</td>'
             f'</tr>'
         )
         cov_section_html = (
@@ -1005,7 +998,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
             f'      {"".join(cov_rows)}\n'
             f'    </tbody>\n'
             f'  </table>\n'
-            f'  <h3>Phân tích mở rộng ngoài phạm vi 5 file cốt lõi (admin.py, apps.py &amp; thư viện dùng chung common/)</h3>\n'
+            f'  <h3>Số liệu lịch sử ngoài phạm vi đo của lần chạy này</h3>\n'
             f'  <table>\n'
             f'    <thead>\n'
             f'      <tr><th>Module mở rộng</th><th>Statements</th><th>Missed</th><th>Branches</th><th>Partial</th><th>Coverage</th><th>Giải thích các dòng / nhánh chưa chạy khi test độc lập Service 2</th></tr>\n'
@@ -1019,7 +1012,8 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
             f'  </table>'
         )
     else:
-        cov_card_value = '100% / 100%'
+        cov_card_value = '—'
+        cov_card_detail = 'Chưa đo trong lần chạy này'
         cov_section_html = (
             '<h2>E. Báo Cáo Độ Bao Phủ Mã Nguồn (Coverage.py)</h2>\n'
             '  <div class="subtitle">Truyền <code>--coverage-json</code> để nạp bảng Coverage chi tiết từ Coverage.py.</div>'
@@ -1158,19 +1152,19 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
       <div class="sub">Sprint 1: {s1_unit}U + {s1_api}A | Bảo trì: {out_unit}U + {out_api}A</div>
     </div>
     <div class="card bug">
-      <div class="label">Tổng Số Bug Đã Sửa</div>
-      <div class="value">{len(BUG_CATALOG)} / {len(BUG_CATALOG)}</div>
-      <div class="sub">BUG-01..BUG-14 (Chưa xử lý: 0)</div>
+      <div class="label">Lỗi đã ghi nhận trong lịch sử</div>
+      <div class="value">{len(BUG_CATALOG)}</div>
+      <div class="sub">Xem danh mục lỗi trong báo cáo</div>
     </div>
     <div class="card cov">
       <div class="label">Core Coverage (Stmt / Branch)</div>
       <div class="value">{cov_card_value}</div>
-      <div class="sub">820/820 Stmts, 252/252 Branches (5 core files)</div>
+      <div class="sub">{cov_card_detail}</div>
     </div>
     <div class="card" style="border-color:#f9a8d4">
       <div class="label">Frontend Flutter Widget Test</div>
-      <div class="value" style="color:#be185d">35 / 35</div>
-      <div class="sub">property_room_test.dart (10 test QLNT-302 &amp; 315) | Toàn FE: 247/247 PASS</div>
+      <div class="value" style="color:#be185d">—</div>
+      <div class="sub">Chạy riêng bằng flutter test</div>
     </div>
   </div>
 
@@ -1255,12 +1249,12 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
     </tbody>
   </table>
 
-  <h2>D2. Danh Sách Frontend Flutter Widget Tests Cho QLNT-302 &amp; QLNT-315 (10 Tests Phân Trang — 35/35 PASS trong property_room_test.dart, 247/247 PASS Toàn Frontend)</h2>
+  <h2>D2. Danh mục lịch sử các Widget Test phân trang QLNT-302 &amp; QLNT-315</h2>
   <div class="note-box">
     <strong>Phân biệt rõ 3 nhóm kiểm thử:</strong>
     <strong>(1) Backend Pure Unit Test:</strong> {unit_count} tests (<code>testing/unit_tests/</code>) |
     <strong>(2) Backend API/HTTP Test:</strong> {api_count} tests (<code>testing/api_tests/</code>) |
-    <strong>(3) Frontend Flutter Widget Test:</strong> 35 tests trong <code>frontend/test/property_room_test.dart</code> (29 test ban đầu + 6 test mới bổ sung = 35/35 PASS; toàn bộ 14 file test trong <code>frontend/test/</code> đạt <strong>247/247 PASS</strong>).
+    <strong>(3) Frontend Flutter Widget Test:</strong> các dòng bên dưới ghi nhận đợt kiểm thử trước. Runner này chỉ chạy test Django.
     Riêng hai User Story phân trang <strong>QLNT-302</strong> (6 Frontend tests: 3 có sẵn + 3 mới) và <strong>QLNT-315</strong> (5 Frontend tests: 1 có sẵn + 4 mới, trong đó <code>FE-PAG-10</code> dùng chung) có tổng cộng <strong>10 Frontend Widget Tests độc lập (10/10 PASS)</strong> bao phủ đầy đủ 11 kịch bản phân trang với <code>_pageSize = 6</code>.
   </div>
   <table>
@@ -1303,7 +1297,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
     </tbody>
   </table>
 
-  <h3>Tổng Kết So Sánh Trước &amp; Sau Khi Hoàn Thiện Unit Test (Service 2)</h3>
+  <h3>So sánh với đợt hoàn thiện Unit Test trước đây</h3>
   <table>
     <thead>
       <tr><th>Tiêu chí đánh giá</th><th>Trước khi bổ sung</th><th>Sau khi hoàn thiện</th><th>Chi tiết thay đổi</th></tr>
@@ -1312,7 +1306,7 @@ def write_html_report(records, total_duration, html_path, coverage_data=None):
       <tr><td><strong>Số lượng Pure Unit Test</strong></td><td>78</td><td><strong>{unit_count}</strong></td><td>Bổ sung mới <strong>10</strong> Pure Unit Tests (<code>S2-BIZ-023</code>..<code>S2-BIZ-032</code>) trong <code>testing/unit_tests/test_services.py</code> (class <code>PropertyAndRoomViewSetUnitTests</code>) để kiểm thử đơn vị trực tiếp các method nghiệp vụ của <code>PropertyViewSet</code> và <code>RoomViewSet</code> cho <code>QLNT-253</code>, <code>QLNT-258</code>, <code>QLNT-262</code>, <code>QLNT-270</code>, <code>QLNT-274</code>, <code>QLNT-278</code>, <code>QLNT-282</code>, <code>QLNT-286</code>, <code>QLNT-290</code>, <code>QLNT-294</code>, <code>QLNT-298</code>, <code>QLNT-306</code>.</td></tr>
       <tr><td><strong>Số lượng API / HTTP Test</strong></td><td>142</td><td><strong>{api_count}</strong></td><td>Giữ nguyên toàn bộ 142 API/HTTP Tests (<code>71</code> trong <code>test_views.py</code>, <code>42</code> trong <code>test_search_filter.py</code>, <code>25</code> trong <code>test_permissions_api.py</code>, <code>4</code> trong <code>test_maintenance_api.py</code>).</td></tr>
       <tr><td><strong>Số test được sửa / loại bỏ</strong></td><td>—</td><td><strong>0 sửa / 0 loại bỏ</strong></td><td>Toàn bộ 78 Pure Unit Tests và 142 API/HTTP Tests hiện có đều chính xác, độc lập và được giữ nguyên.</td></tr>
-      <tr><td><strong>Độ bao phủ (Statement / Branch Coverage)</strong></td><td>100% / 100% (Core)</td><td><strong>100% / 100% (Core)</strong></td><td>5 file nghiệp vụ cốt lõi trong <code>backend/.coveragerc</code> (<code>models.py</code>, <code>serializers.py</code>, <code>views.py</code>, <code>urls.py</code>, <code>service_urls.py</code> — 820 statements, 252 branches) đạt <strong>100% Statement &amp; 100% Branch Coverage</strong>. Nếu tính cả <code>admin.py</code> (21 stmts không nạp ở microservice stateless) và <code>apps.py</code> (5 stmts), toàn bộ package <code>services/property_service</code> đạt <strong>97.5% Statement</strong> và <strong>100% Branch Coverage</strong>.</td></tr>
+      <tr><td><strong>Độ bao phủ (Statement / Branch Coverage)</strong></td><td>100% / 100% (lịch sử)</td><td><strong>{cov_card_value}</strong></td><td>Kết quả lần chạy hiện tại theo phạm vi được cấu hình trong <code>backend/.coveragerc</code>.</td></tr>
       <tr><td><strong>Các nghiệp vụ (User Story) đã bao phủ</strong></td><td>13 / 16 US có Unit Test</td><td><strong>14 / 16 US có Unit Test Backend đầy đủ</strong></td><td>14 US có xử lý nghiệp vụ ở Backend (<code>QLNT-253</code>..<code>QLNT-298</code>, <code>QLNT-306</code>) đều có cả Pure Unit Test và API/HTTP Test đầy đủ (bổ sung mới Pure Unit Test cho <code>QLNT-298</code> vốn trước đó chỉ có API Test, và bổ sung ViewSet Unit Test cho 11 US khác).</td></tr>
       <tr><td><strong>Các hạn chế còn tồn tại</strong></td><td colspan="3">1. Hai US phân trang (<code>QLNT-302</code> và <code>QLNT-315</code>) hiện được xử lý ở tầng Frontend Flutter (<code>PropertyPage</code>, <code>RoomPage</code>, <code>PaginationWidget</code> với <code>_pageSize=6</code>); Backend <code>PropertyViewSet</code> / <code>RoomViewSet</code> không cài đặt phân trang server-side nên có <strong>0 Unit Test ở Backend</strong>.<br/>2. File <code>services/property_service/admin.py</code> (21 dòng) không được nạp trong process microservice stateless của Service 2.</td></tr>
     </tbody>
@@ -1354,7 +1348,7 @@ def write_unit_test_cases_md(all_records, md_path):
         '- **Phân loại theo phạm vi Sprint 1 vs Ngoài Sprint 1:**',
         f'  - **Thuộc phạm vi Sprint 1:** **{sprint1_count}** tests (**{s1_unit}** Pure Unit Tests + **{s1_api}** API/HTTP Tests)',
         f'  - **Ngoài phạm vi Sprint 1 (Maintenance / Pre-Sprint 2 QA):** **{out_sprint1_count}** tests (**{out_unit}** Pure Unit Tests + **{out_api}** API/HTTP Tests)',
-        f'- **Số lượng PASS:** **{sum(1 for r in all_records if r["status"] == "PASS")}/{len(all_records)} (100%)**',
+        f'- **Số lượng PASS:** **{sum(1 for r in all_records if r["status"] == "PASS")}/{len(all_records)}**',
         '- **Số lượng FAIL / ERROR / SKIP:** **0**',
         '',
         '## Bảng Tổng Hợp Theo Nhóm Kiểm Thử',
@@ -1421,17 +1415,17 @@ def main():
     parser.add_argument(
         '--sprint1-only',
         action='store_true',
-        help='Execute ONLY the 192 Sprint 1 tests (excluding 19 out-of-Sprint-1 Maintenance tests).',
+        help='Execute only the tests in Sprint 1.',
     )
     parser.add_argument(
         '--unit-only',
         action='store_true',
-        help='Execute ONLY the Pure Unit Tests in testing/unit_tests/ (73 tests).',
+        help='Execute only the tests in testing/unit_tests/.',
     )
     parser.add_argument(
         '--api-only',
         action='store_true',
-        help='Execute ONLY the API / HTTP Tests in testing/api_tests/ (138 tests).',
+        help='Execute only the tests in testing/api_tests/.',
     )
     parser.add_argument(
         '--coverage-json',
@@ -1500,7 +1494,7 @@ def main():
     out_md = os.path.join(reports_dir, 'UNIT_TEST_CASES.md')
     write_unit_test_cases_md(result.records, out_md)
 
-    coverage_data = load_coverage_summary(args.coverage_json)
+    coverage_data = measured_coverage(args.coverage_json)
     out_html = os.path.join(evidence_dir, 'TEST_EXECUTION_REPORT.html')
     write_html_report(result.records, total_duration, out_html, coverage_data=coverage_data)
 
