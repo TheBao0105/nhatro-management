@@ -27,7 +27,7 @@ SERVICE_NAMES = {
 ACTIVE_TENANT_STATUS = 'ACTIVE'
 MOVED_OUT_STATUS = 'MOVED_OUT'
 # Hợp đồng ở các trạng thái này coi như còn ràng buộc với phòng (không được xóa phòng).
-ACTIVE_CONTRACT_STATUSES = ('DRAFT', 'ACTIVE', 'EXTENDED')
+ACTIVE_CONTRACT_STATUSES = ('DRAFT', 'ACTIVE', 'EXTENDED', 'TERMINATING')
 
 
 class DependencyUnavailable(APIException):
@@ -57,6 +57,25 @@ def _get(service, path, auth_header):
                             timeout=getattr(settings, 'INTER_SERVICE_TIMEOUT', 3))
     except requests.RequestException:
         raise DependencyUnavailable(f'{name} không phản hồi — không xác minh được quyền truy cập dữ liệu.')
+    if resp.status_code == 401:
+        raise NotAuthenticated()
+    return resp, name
+
+
+def send_json(service, method, path, auth_header, payload):
+    """
+    Ghi (PATCH/POST) sang service khác bằng JWT của người dùng. Trả về (response, tên service).
+    Mất kết nối -> DependencyUnavailable. Việc xử lý mã lỗi do nơi gọi quyết định.
+    """
+    if not auth_header:
+        raise NotAuthenticated()
+    base = settings.SERVICE_URLS[service].rstrip('/')
+    name = SERVICE_NAMES.get(service, service)
+    try:
+        resp = requests.request(method, f'{base}{path}', json=payload, headers={'Authorization': auth_header},
+                                timeout=getattr(settings, 'INTER_SERVICE_TIMEOUT', 3))
+    except requests.RequestException:
+        raise DependencyUnavailable(f'{name} không phản hồi.')
     if resp.status_code == 401:
         raise NotAuthenticated()
     return resp, name
@@ -143,6 +162,41 @@ def fetch_room_contracts(auth_header, room_id):
         data = data['results']
     if not isinstance(data, list) or not all(isinstance(i, dict) for i in data):
         raise DependencyUnavailable(f'{name} trả về dữ liệu hợp đồng không hợp lệ (HTTP {resp.status_code}).')
+    return data
+
+
+def fetch_room_rentability(auth_header, room_id):
+    """
+    GET Property Service /api/rooms/<id>/check_rentable/ bằng JWT của người dùng.
+    Trả về dict {status, can_rent, reason, ...}; None nếu phòng không tồn tại / ngoài phạm vi (403, 404).
+    Phản hồi bất thường -> 503 (fail-closed).
+    """
+    resp, name = _get('property', f'/api/rooms/{int(room_id)}/check_rentable/', auth_header)
+    if resp.status_code in (403, 404):
+        return None
+    try:
+        data = resp.json() if resp.status_code == 200 else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or 'status' not in data:
+        raise DependencyUnavailable(f'{name} không xác minh được phòng #{room_id} (HTTP {resp.status_code}).')
+    return data
+
+
+def fetch_contract_invoices(auth_header, contract_id):
+    """
+    GET Billing Service /api/billing/invoices/?contract_id=<id> bằng JWT của người dùng.
+    Trả về danh sách hóa đơn của hợp đồng trong phạm vi người gọi; lỗi / dữ liệu lạ -> 503 (fail-closed).
+    """
+    resp, name = _get('billing', f'/api/billing/invoices/?contract_id={int(contract_id)}', auth_header)
+    try:
+        data = resp.json() if resp.status_code == 200 else None
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get('results'), list):
+        data = data['results']
+    if not isinstance(data, list) or not all(isinstance(i, dict) for i in data):
+        raise DependencyUnavailable(f'{name} trả về dữ liệu hóa đơn không hợp lệ (HTTP {resp.status_code}).')
     return data
 
 

@@ -17,6 +17,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
+import 'contract_dialogs.dart';
 
 class ContractPage extends StatefulWidget {
   const ContractPage({super.key});
@@ -41,17 +42,25 @@ class _ContractPageState extends State<ContractPage> {
     final repo = context.read<AppDataRepository>();
     final formKey = GlobalKey<FormState>();
     final codeCtrl = TextEditingController(
-      text: existing?.code ?? 'HD-2026-0${repo.contracts.length + 10}',
+      text: existing?.code ?? 'HD-${DateTime.now().year}-${(repo.contracts.length + 1).toString().padLeft(3, '0')}',
     );
-    final startCtrl = TextEditingController(text: existing?.startDate ?? '2026-11-01');
-    final endCtrl = TextEditingController(text: existing?.endDate ?? '2027-11-01');
-    final rentCtrl = TextEditingController(text: '${existing?.rentPrice.toInt() ?? 3800000}');
-    final depCtrl = TextEditingController(text: '${existing?.depositAmount.toInt() ?? 7600000}');
+    final now = DateTime.now();
+    String ymd(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final startCtrl = TextEditingController(text: existing?.startDate ?? ymd(now));
+    final endCtrl = TextEditingController(
+        text: existing?.endDate ?? ymd(DateTime(now.year + 1, now.month, now.day)));
+    final rentCtrl = TextEditingController(text: existing == null ? '' : '${existing.rentPrice.toInt()}');
+    final depCtrl = TextEditingController(text: existing == null ? '' : '${existing.depositAmount.toInt()}');
+    // Phòng cho thuê được: chặn phòng bảo trì / ngừng hoạt động (BR-02); khi sửa vẫn giữ phòng hiện tại.
+    final rooms = repo.rooms
+        .where((r) => r.id == existing?.roomId || (r.isRentable && r.status != 'MAINTENANCE' && r.status != 'INACTIVE'))
+        .toList();
+    final dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
     final billDayCtrl = TextEditingController(text: '${existing?.billingDayOfMonth ?? 5}');
     final termsCtrl = TextEditingController(text: existing?.termsAndConditions ?? '');
-    int? selectedRoomId = existing?.roomId ?? (repo.rooms.isNotEmpty ? repo.rooms.first.id : null);
-    int? selectedTenantId =
-        existing?.tenantId ?? (repo.tenants.isNotEmpty ? repo.tenants.first.id : null);
+    int? selectedRoomId = existing?.roomId;
+    int? selectedTenantId = existing?.tenantId;
     String status = existing?.status ?? 'ACTIVE';
 
     showDialog(
@@ -71,6 +80,7 @@ class _ContractPageState extends State<ContractPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: AppTextField(
@@ -81,9 +91,8 @@ class _ContractPageState extends State<ContractPage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: existing == null
-                              ? AppSelect<String>(
+                              ? LabeledSelect<String>(
                                   label: 'Trạng thái khởi tạo',
-                                  width: null,
                                   value: status == 'DRAFT' ? 'DRAFT' : 'ACTIVE',
                                   options: const [
                                     AppSelectOption(value: 'ACTIVE', label: 'ACTIVE — Hiệu lực ngay'),
@@ -101,11 +110,11 @@ class _ContractPageState extends State<ContractPage> {
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: AppSelect<int?>(
+                          child: LabeledSelect<int?>(
                             label: 'Người thuê *',
-                            width: null,
                             value: repo.tenants.any((t) => t.id == selectedTenantId)
                                 ? selectedTenantId
                                 : null,
@@ -119,27 +128,34 @@ class _ContractPageState extends State<ContractPage> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: AppSelect<int?>(
+                          child: LabeledSelect<int?>(
                             label: 'Phòng thuê *',
-                            width: null,
-                            value: repo.rooms.any((r) => r.id == selectedRoomId)
+                            value: rooms.any((r) => r.id == selectedRoomId)
                                 ? selectedRoomId
                                 : null,
                             options: [
                               const AppSelectOption<int?>(value: null, label: 'Chọn phòng...'),
-                              for (final r in repo.rooms)
+                              for (final r in rooms)
                                 AppSelectOption<int?>(
                                   value: r.id,
                                   label: '${r.name} — ${r.propertyName}',
                                 ),
                             ],
-                            onChanged: (v) => setModalState(() => selectedRoomId = v),
+                            onChanged: (v) => setModalState(() {
+                              selectedRoomId = v;
+                              final r = rooms.where((x) => x.id == v).firstOrNull;
+                              if (existing == null && r != null) {
+                                rentCtrl.text = '${r.rentPrice.toInt()}';
+                                if (depCtrl.text.isEmpty) depCtrl.text = '${r.rentPrice.toInt()}';
+                              }
+                            }),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: AppTextField(
@@ -160,6 +176,7 @@ class _ContractPageState extends State<ContractPage> {
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: AppTextField(
@@ -189,6 +206,14 @@ class _ContractPageState extends State<ContractPage> {
                       ),
                     ],
                     const SizedBox(height: 12),
+                    if (existing != null && existing.status != 'DRAFT') ...[
+                      Text(
+                        'Hợp đồng đã hiệu lực: chỉ sửa được điều khoản và ngày thu tiền. '
+                        'Muốn đổi thời hạn / giá thuê hãy dùng Gia hạn.',
+                        style: AppTypography.caption,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     AppTextField(
                       label: 'Điều khoản hợp đồng',
                       controller: termsCtrl,
@@ -209,6 +234,18 @@ class _ContractPageState extends State<ContractPage> {
               label: existing == null ? 'Tạo hợp đồng' : 'Lưu thay đổi',
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
+                if (existing == null && (selectedRoomId == null || selectedTenantId == null)) {
+                  showErrorToast(context, 'Chọn người thuê và phòng thuê.');
+                  return;
+                }
+                if (!dateRe.hasMatch(startCtrl.text.trim()) || !dateRe.hasMatch(endCtrl.text.trim())) {
+                  showErrorToast(context, 'Ngày phải theo định dạng YYYY-MM-DD.');
+                  return;
+                }
+                if (endCtrl.text.trim().compareTo(startCtrl.text.trim()) <= 0) {
+                  showErrorToast(context, 'Ngày kết thúc phải sau ngày bắt đầu.');
+                  return;
+                }
                 final room = selectedRoomId != null
                     ? repo.rooms.where((r) => r.id == selectedRoomId).firstOrNull
                     : null;
@@ -217,7 +254,16 @@ class _ContractPageState extends State<ContractPage> {
                     : null;
                 final rent = double.tryParse(rentCtrl.text.trim()) ?? 0;
                 final dep = double.tryParse(depCtrl.text.trim()) ?? 0;
-                final billDay = (int.tryParse(billDayCtrl.text.trim()) ?? 5).clamp(1, 28);
+                if (rent <= 0) {
+                  showErrorToast(context, 'Giá thuê phải lớn hơn 0.');
+                  return;
+                }
+                final billDayRaw = int.tryParse(billDayCtrl.text.trim()) ?? 5;
+                if (billDayRaw < 1 || billDayRaw > 28) {
+                  showErrorToast(context, 'Ngày thu tiền phải trong khoảng 1–28.');
+                  return;
+                }
+                final billDay = billDayRaw;
 
                 final item = ContractItem(
                   id: existing?.id ?? DateTime.now().millisecondsSinceEpoch,
@@ -244,6 +290,10 @@ class _ContractPageState extends State<ContractPage> {
                   return;
                 }
                 Navigator.pop(ctx);
+                if (existing == null && status == 'ACTIVE') {
+                  final created = repo.contracts.where((c) => c.code == item.code).firstOrNull;
+                  _showSyncWarning(created);
+                }
                 showSuccessToast(
                   context,
                   existing == null
@@ -258,6 +308,40 @@ class _ContractPageState extends State<ContractPage> {
     );
   }
 
+  /// Hợp đồng đã lưu nhưng đồng bộ Property/Tenant lỗi: báo rõ và cho chạy lại.
+  void _showSyncWarning(ContractItem? item) {
+    final repo = context.read<AppDataRepository>();
+    final warning = repo.lastSyncWarning;
+    if (warning == null) return;
+    showErrorToast(context, warning);
+    if (item == null) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Chưa đồng bộ phòng / khách', style: AppTypography.sectionTitle),
+        content: Text(warning, style: AppTypography.body),
+        actions: [
+          AppButton(label: 'Để sau', variant: AppButtonVariant.outlined, onPressed: () => Navigator.pop(ctx)),
+          AppButton(
+            label: 'Đồng bộ lại',
+            onPressed: () async {
+              final err = await repo.resyncContract(item.id);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              if (err != null) {
+                showErrorToast(context, err);
+              } else if (repo.lastSyncWarning != null) {
+                showErrorToast(context, repo.lastSyncWarning!);
+              } else {
+                showSuccessToast(context, 'Đã đồng bộ phòng và khách');
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _activateContract(ContractItem item) async {
     final err = await context.read<AppDataRepository>().activateContract(item.id);
     if (!mounted) return;
@@ -266,59 +350,86 @@ class _ContractPageState extends State<ContractPage> {
       return;
     }
     showSuccessToast(context, 'Đã kích hoạt hợp đồng ${item.code}');
+    _showSyncWarning(item);
   }
 
   void _openExtendDialog(ContractItem item) {
     final formKey = GlobalKey<FormState>();
-    final endCtrl = TextEditingController(text: '2028-01-01');
-    final priceCtrl = TextEditingController(text: '${item.rentPrice.toInt()}');
+    final endCtrl = TextEditingController();
+    final priceCtrl = TextEditingController(text: '${item.currentRent.toInt()}');
+    final fromCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
+    final dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Gia hạn hợp đồng: ${item.code}', style: AppTypography.sectionTitle),
         content: SizedBox(
-          width: 440,
+          width: 460,
           child: Form(
             key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppTextField(
-                  label: 'Ngày kết thúc mới (YYYY-MM-DD)',
-                  controller: endCtrl,
-                  requiredField: true,
-                ),
-                const SizedBox(height: 12),
-                AppTextField(
-                  label: 'Giá thuê mới (VNĐ/tháng)',
-                  controller: priceCtrl,
-                  isNumber: true,
-                ),
-                const SizedBox(height: 12),
-                AppTextField(
-                  label: 'Ghi chú gia hạn',
-                  controller: noteCtrl,
-                ),
-              ],
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Hết hạn hiện tại: ${item.endDate} · giá hiện tại: ${AppFormatters.currency(item.currentRent)}',
+                      style: AppTypography.caption),
+                  if (item.terms.length > 1) ...[
+                    const SizedBox(height: 8),
+                    Text('Lịch sử giá thuê', style: AppTypography.bodyBold),
+                    for (final t in item.terms)
+                      Text(
+                        '${t.effectiveFrom} → ${t.effectiveTo.isEmpty ? 'nay' : t.effectiveTo}: ${AppFormatters.currency(t.monthlyRent)}',
+                        style: AppTypography.caption,
+                      ),
+                  ],
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    label: 'Ngày kết thúc mới (YYYY-MM-DD)',
+                    controller: endCtrl,
+                    requiredField: true,
+                    validator: (v) {
+                      final t = (v ?? '').trim();
+                      if (!dateRe.hasMatch(t)) return 'Định dạng YYYY-MM-DD';
+                      if (t.compareTo(item.endDate) <= 0) return 'Phải sau ngày kết thúc hiện tại';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(label: 'Giá thuê mới (VNĐ/tháng)', controller: priceCtrl, isNumber: true),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    label: 'Giá mới áp dụng từ (để trống = ngay sau ngày hết hạn cũ)',
+                    controller: fromCtrl,
+                    validator: (v) {
+                      final t = (v ?? '').trim();
+                      if (t.isEmpty) return null;
+                      if (!dateRe.hasMatch(t)) return 'Định dạng YYYY-MM-DD';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(label: 'Ghi chú gia hạn', controller: noteCtrl),
+                ],
+              ),
             ),
           ),
         ),
         actions: [
-          AppButton(
-            label: 'Hủy',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => Navigator.pop(ctx),
-          ),
+          AppButton(label: 'Hủy', variant: AppButtonVariant.outlined, onPressed: () => Navigator.pop(ctx)),
           AppButton(
             label: 'Xác nhận gia hạn',
             onPressed: () async {
               if (!(formKey.currentState?.validate() ?? false)) return;
+              final newPrice = double.tryParse(priceCtrl.text.trim());
               final err = await context.read<AppDataRepository>().extendContract(
                     item.id,
                     newEndDate: endCtrl.text.trim(),
-                    rentalPrice: double.tryParse(priceCtrl.text.trim()),
+                    // Chỉ gửi giá khi thực sự thay đổi để không tạo mốc giá thừa.
+                    rentalPrice: (newPrice != null && newPrice != item.currentRent) ? newPrice : null,
+                    rentEffectiveFrom: fromCtrl.text.trim(),
                     note: noteCtrl.text.trim(),
                   );
               if (!ctx.mounted || !mounted) return;
@@ -335,6 +446,7 @@ class _ContractPageState extends State<ContractPage> {
     );
   }
 
+  /// Bước 1: khách rời đi -> TERMINATING (phòng vẫn giữ). Bước 2: quyết toán cọc / công nợ.
   void _openTerminateDialog(ContractItem item) {
     final dateCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
@@ -342,52 +454,61 @@ class _ContractPageState extends State<ContractPage> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Thanh lý / Kết thúc: ${item.code}', style: AppTypography.sectionTitle),
+        title: Text('Chấm dứt hợp đồng: ${item.code}', style: AppTypography.sectionTitle),
         content: SizedBox(
           width: 440,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AppTextField(
-                label: 'Ngày kết thúc (YYYY-MM-DD, để trống = hôm nay)',
-                controller: dateCtrl,
+              Text(
+                'Hợp đồng chuyển sang "Đang quyết toán". Sau đó bạn quyết toán tiền cọc và công nợ để hoàn tất.',
+                style: AppTypography.caption,
               ),
               const SizedBox(height: 12),
-              AppTextField(
-                label: 'Lý do kết thúc hợp đồng',
-                controller: reasonCtrl,
-                maxLines: 2,
-              ),
+              AppTextField(label: 'Ngày kết thúc (YYYY-MM-DD, để trống = hôm nay)', controller: dateCtrl),
+              const SizedBox(height: 12),
+              AppTextField(label: 'Lý do kết thúc hợp đồng', controller: reasonCtrl, maxLines: 2),
             ],
           ),
         ),
         actions: [
+          AppButton(label: 'Hủy', variant: AppButtonVariant.outlined, onPressed: () => Navigator.pop(ctx)),
           AppButton(
-            label: 'Hủy',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => Navigator.pop(ctx),
-          ),
-          AppButton(
-            label: 'Xác nhận thanh lý',
+            label: 'Chấm dứt & quyết toán',
             variant: AppButtonVariant.danger,
             onPressed: () async {
-              final err = await context.read<AppDataRepository>().terminateContract(
+              final res = await context.read<AppDataRepository>().terminateContractDetailed(
                     item.id,
                     terminatedAt: dateCtrl.text.trim(),
                     reason: reasonCtrl.text.trim(),
                   );
               if (!ctx.mounted || !mounted) return;
-              if (err != null) {
-                showErrorToast(context, err);
+              if (!res.ok) {
+                showErrorToast(context, res.error!);
                 return;
               }
               Navigator.pop(ctx);
-              showSuccessToast(context, 'Đã thanh lý hợp đồng ${item.code}');
+              showSuccessToast(context, 'Hợp đồng ${item.code} đang quyết toán');
+              // Đợi hộp thoại chấm dứt đóng xong rồi mới mở hộp thoại quyết toán (tránh đẩy route mới
+              // trong lúc route cũ còn đang chạy hiệu ứng đóng).
+              await Future<void>.delayed(const Duration(milliseconds: 300));
+              if (!mounted) return;
+              await _openSettle(item);
             },
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _openSettle(ContractItem item) async {
+    final done = await showSettleDialog(context, item);
+    if (!mounted) return;
+    if (done) {
+      showSuccessToast(context, 'Đã quyết toán hợp đồng ${item.code}');
+      _showSyncWarning(item);
+    }
   }
 
   /// Mở hộp thoại ngay; lịch sử được tải bên trong (đang tải / lỗi + Thử lại / 403 / rỗng / dữ liệu).
@@ -462,7 +583,14 @@ class _ContractPageState extends State<ContractPage> {
     final query = _searchCtrl.text.trim().toLowerCase();
 
     final filtered = repo.contracts.where((c) {
-      final matchesStatus = _statusFilter == 'ALL' || c.status == _statusFilter;
+      final matchesStatus = _statusFilter == 'ALL' ||
+          (_statusFilter == 'EXPIRING'
+              ? c.expiryState == 'EXPIRING_SOON'
+              : _statusFilter == 'OVERDUE'
+                  ? c.isOverdue
+                  : _statusFilter == 'DEBT'
+                      ? c.endedWithDebt
+                      : c.status == _statusFilter);
       final matchesQuery = query.isEmpty ||
           c.code.toLowerCase().contains(query) ||
           c.tenantName.toLowerCase().contains(query) ||
@@ -485,8 +613,7 @@ class _ContractPageState extends State<ContractPage> {
           title: 'Quản lý hợp đồng',
           subtitle: 'Quản lý thời hạn hợp đồng, tiền đặt cọc và gia hạn thuê phòng.',
           actions: [
-            // Tạo / sửa / xóa / kích hoạt / gia hạn / chấm dứt hợp đồng đang tạm khóa ở backend.
-            if (SprintFeatures.contractWrite)
+                        if (SprintFeatures.contractWrite)
               AppButton(
                 label: '+ Tạo hợp đồng',
                 onPressed: () => _openContractForm(),
@@ -515,8 +642,10 @@ class _ContractPageState extends State<ContractPage> {
                   AppSelectOption(value: 'ACTIVE', label: 'Đang hiệu lực'),
                   AppSelectOption(value: 'EXTENDED', label: 'Đã gia hạn'),
                   AppSelectOption(value: 'EXPIRING', label: 'Sắp hết hạn'),
-                  AppSelectOption(value: 'EXPIRED', label: 'Đã hết hạn'),
+                  AppSelectOption(value: 'OVERDUE', label: 'Quá hạn chưa xử lý'),
+                  AppSelectOption(value: 'TERMINATING', label: 'Đang quyết toán'),
                   AppSelectOption(value: 'TERMINATED', label: 'Đã thanh lý'),
+                  AppSelectOption(value: 'DEBT', label: 'Kết thúc còn công nợ'),
                   AppSelectOption(value: 'CANCELLED', label: 'Đã hủy'),
                 ],
                 onChanged: (v) => setState(() {
@@ -603,25 +732,55 @@ class _ContractPageState extends State<ContractPage> {
                     AppTableColumn(
                       label: 'NGÀY KẾT THÚC',
                       width: 125,
-                      cellBuilder: (c) => Text(c.endDate, style: AppTypography.body),
+                      cellBuilder: (c) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(c.endDate, style: AppTypography.body),
+                          if (c.daysRemaining != null && c.isRunning)
+                            Text(
+                              c.isOverdue ? 'Quá hạn ${c.overdueDays} ngày' : 'Còn ${c.daysRemaining} ngày',
+                              style: AppTypography.captionSm.copyWith(
+                                color: c.isOverdue
+                                    ? AppColors.error
+                                    : (c.expiryState == 'EXPIRING_SOON' ? AppColors.warningText : null),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     AppTableColumn(
                       label: 'TIỀN ĐẶT CỌC',
-                      width: 130,
-                      cellBuilder: (c) => Text(
-                        AppFormatters.currency(c.depositAmount),
-                        style: AppTypography.bodySemiBold,
+                      width: 190,
+                      cellBuilder: (c) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(AppFormatters.currency(c.depositAmount), style: AppTypography.bodySemiBold),
+                          Text(
+                            '${depositStatusLabel(c.depositStatus)} · giữ ${AppFormatters.currency(c.depositBalance)}',
+                            style: AppTypography.captionSm,
+                          ),
+                        ],
                       ),
                     ),
                     AppTableColumn(
                       label: 'TRẠNG THÁI',
                       width: 140,
-                      cellBuilder: (c) => StatusBadge.fromContractStatus(c.status),
+                      cellBuilder: (c) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          StatusBadge.fromContractStatus(c.displayStatus),
+                          if (c.status == 'TERMINATED' && c.endedWithDebt)
+                            Text('Còn công nợ', style: AppTypography.captionSm.copyWith(color: AppColors.error)),
+                        ],
+                      ),
                     ),
                     AppTableColumn(
                       label: 'THAO TÁC',
                       // Khi khóa Sprint chỉ còn nút Lịch sử -> không giữ chỗ cho các nút ghi đang ẩn.
-                      width: SprintFeatures.contractWrite ? 215 : 90,
+                      width: SprintFeatures.contractWrite ? 290 : 90,
                       alignment: Alignment.centerRight,
                       cellBuilder: (c) => Row(
                         mainAxisSize: MainAxisSize.min,
@@ -636,11 +795,18 @@ class _ContractPageState extends State<ContractPage> {
                               ),
                               onPressed: () => _activateContract(c),
                             ),
-                          if (SprintFeatures.contractWrite &&
-                              (c.status == 'ACTIVE' ||
-                                  c.status == 'EXTENDED' ||
-                                  c.status == 'EXPIRING' ||
-                                  c.status == 'EXPIRED')) ...[
+                          if (SprintFeatures.contractWrite && c.status == 'TERMINATING')
+                            IconButton(
+                              tooltip: 'Quyết toán',
+                              icon: const Icon(Icons.price_check_rounded, size: 18, color: AppColors.success),
+                              onPressed: () => _openSettle(c),
+                            ),
+                          IconButton(
+                            tooltip: 'Tiền đặt cọc',
+                            icon: const Icon(Icons.savings_outlined, size: 18, color: AppColors.secondary),
+                            onPressed: () => showDepositDialog(context, c),
+                          ),
+                          if (SprintFeatures.contractWrite && c.isRunning) ...[
                             IconButton(
                               tooltip: 'Gia hạn hợp đồng',
                               icon: const Icon(
@@ -669,7 +835,9 @@ class _ContractPageState extends State<ContractPage> {
                             ),
                             onPressed: () => _openContractHistoryDialog(c),
                           ),
-                          if (SprintFeatures.contractWrite) ...[
+                          if (SprintFeatures.contractWrite &&
+                              c.status != 'TERMINATING' &&
+                              c.status != 'TERMINATED') ...[
                             IconButton(
                               tooltip: 'Chỉnh sửa',
                               icon: const Icon(

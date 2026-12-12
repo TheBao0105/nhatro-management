@@ -264,10 +264,32 @@ class ContractItem {
   final double rentPrice;
   final double depositAmount;
   final int billingDayOfMonth;
-  final String status; // DRAFT, ACTIVE, EXTENDED, EXPIRING, EXPIRED, TERMINATED, CANCELLED
+  final String status; // DRAFT, ACTIVE, EXTENDED, TERMINATING, TERMINATED (EXPIRING/OVERDUE chỉ là trạng thái hiển thị)
   final String termsAndConditions;
   final String terminatedAt;
   final String terminationReason;
+
+  // --- Theo dõi hạn (backend tính; hợp đồng quá hạn vẫn ACTIVE, chỉ bị đánh dấu — BR-18) ---
+  final int? daysRemaining;
+  final bool isOverdue;
+  final int overdueDays;
+
+  /// OVERDUE / EXPIRING_SOON / OK; rỗng khi hợp đồng không còn chạy.
+  final String expiryState;
+
+  // --- Giá & tiền cọc ---
+  final double currentRent; // giá đang áp dụng hôm nay (rentPrice = giá mới nhất theo hợp đồng)
+  final double depositReceived;
+  final double depositBalance;
+
+  /// NONE / UNPAID / PARTIAL / HELD / SETTLED
+  final String depositStatus;
+  final List<ContractTermItem> terms;
+
+  // --- Kết quả quyết toán ---
+  final double settlementRefund;
+  final double settlementExtraDue;
+  final bool endedWithDebt;
 
   const ContractItem({
     required this.id,
@@ -286,7 +308,30 @@ class ContractItem {
     this.termsAndConditions = '',
     this.terminatedAt = '',
     this.terminationReason = '',
+    this.daysRemaining,
+    this.isOverdue = false,
+    this.overdueDays = 0,
+    this.expiryState = '',
+    this.currentRent = 0,
+    this.depositReceived = 0,
+    this.depositBalance = 0,
+    this.depositStatus = '',
+    this.terms = const <ContractTermItem>[],
+    this.settlementRefund = 0,
+    this.settlementExtraDue = 0,
+    this.endedWithDebt = false,
   });
+
+  /// Hợp đồng đang chạy (còn hiệu lực dù có thể đã quá hạn).
+  bool get isRunning => status == 'ACTIVE' || status == 'EXTENDED';
+
+  /// Trạng thái hiển thị: hợp đồng đang chạy được tách thành OVERDUE (quá hạn) / EXPIRING (sắp hết hạn).
+  String get displayStatus {
+    if (!isRunning) return status;
+    if (isOverdue) return 'OVERDUE';
+    if (expiryState == 'EXPIRING_SOON') return 'EXPIRING';
+    return status;
+  }
 
   ContractItem copyWith({
     int? roomId,
@@ -322,7 +367,113 @@ class ContractItem {
       termsAndConditions: termsAndConditions ?? this.termsAndConditions,
       terminatedAt: terminatedAt ?? this.terminatedAt,
       terminationReason: terminationReason ?? this.terminationReason,
+      daysRemaining: daysRemaining,
+      isOverdue: isOverdue,
+      overdueDays: overdueDays,
+      expiryState: expiryState,
+      currentRent: currentRent,
+      depositReceived: depositReceived,
+      depositBalance: depositBalance,
+      depositStatus: depositStatus,
+      terms: terms,
+      settlementRefund: settlementRefund,
+      settlementExtraDue: settlementExtraDue,
+      endedWithDebt: endedWithDebt,
     );
+  }
+}
+
+/// Một giai đoạn giá thuê của hợp đồng (lịch sử giá, không sửa hồi tố).
+class ContractTermItem {
+  final double monthlyRent;
+  final String effectiveFrom;
+  final String effectiveTo; // rỗng = đang áp dụng
+
+  const ContractTermItem({required this.monthlyRent, required this.effectiveFrom, this.effectiveTo = ''});
+}
+
+/// Một dòng sổ cái tiền cọc (RECEIPT = thu, OFFSET = khấu trừ, REFUND = hoàn).
+class DepositEntryItem {
+  final int id;
+  final String entryType;
+  final String entryTypeDisplay;
+  final double amount;
+  final String method;
+  final String entryDate;
+  final String note;
+
+  const DepositEntryItem({
+    required this.id,
+    required this.entryType,
+    required this.entryTypeDisplay,
+    required this.amount,
+    this.method = '',
+    this.entryDate = '',
+    this.note = '',
+  });
+}
+
+/// Sổ cái + tóm tắt tiền cọc của một hợp đồng.
+class DepositLedger {
+  final double agreed; // tiền cọc theo hợp đồng
+  final double received;
+  final double offset;
+  final double refunded;
+  final double balance;
+  final String status;
+  final List<DepositEntryItem> entries;
+
+  const DepositLedger({
+    required this.agreed,
+    required this.received,
+    required this.offset,
+    required this.refunded,
+    required this.balance,
+    required this.status,
+    required this.entries,
+  });
+
+  /// Số tiền cọc còn có thể thu thêm theo hợp đồng.
+  double get remainingToCollect => (agreed - received).clamp(0, double.infinity).toDouble();
+}
+
+/// Xem trước quyết toán: cọc được trừ vào công nợ, dư thì hoàn, thiếu thì khách còn nợ.
+class SettlementPreview {
+  final double depositBalance;
+  final double billingDebt;
+  final double additionalCharges;
+  final double totalCharges;
+  final double offset;
+  final double refund;
+  final double extraDue;
+
+  const SettlementPreview({
+    required this.depositBalance,
+    required this.billingDebt,
+    required this.additionalCharges,
+    required this.totalCharges,
+    required this.offset,
+    required this.refund,
+    required this.extraDue,
+  });
+
+  bool get hasDebt => extraDue > 0;
+}
+
+/// Kết quả một thao tác ghi hợp đồng cần đọc lại phản hồi (chấm dứt / quyết toán).
+class ContractWriteResult {
+  final String? error;
+  final Map<String, dynamic>? data;
+  final dynamic errorBody;
+
+  const ContractWriteResult({this.error, this.data, this.errorBody});
+
+  bool get ok => error == null;
+
+  /// `settlement.status` trong phản hồi: COMPLETED / WAITING (null nếu không quyết toán).
+  String? get settlementStatus {
+    final settlement = data?['settlement'] ?? (errorBody is Map ? errorBody : null);
+    return settlement is Map ? settlement['status']?.toString() : null;
   }
 }
 
