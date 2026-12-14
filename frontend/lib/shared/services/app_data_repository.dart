@@ -189,7 +189,7 @@ class AppDataRepository extends ChangeNotifier {
   int get maintenanceRoomsCount =>
       _rooms.where((r) => r.status == 'MAINTENANCE').length;
   int get activeContractsCount =>
-      _contracts.where((c) => c.status == 'ACTIVE' || c.status == 'EXPIRING').length;
+      _contracts.where((c) => c.isRunning).length;
   int get unpaidInvoicesCount =>
       _invoices.where((i) => i.status == 'UNPAID' || i.status == 'OVERDUE').length;
   int get unreadNotificationCount =>
@@ -670,6 +670,7 @@ class AppDataRepository extends ChangeNotifier {
     final tid = _intOrNull(c['tenant_id']);
     final room = rid != null ? rooms.where((r) => r.id == rid).firstOrNull : null;
     final tenant = tid != null ? tenants.where((t) => t.id == tid).firstOrNull : null;
+    final deposit = c['deposit'] is Map<String, dynamic> ? c['deposit'] as Map<String, dynamic> : <String, dynamic>{};
     return ContractItem(
       id: _int(c['id']),
       roomId: rid,
@@ -685,10 +686,33 @@ class AppDataRepository extends ChangeNotifier {
       billingDayOfMonth: _int(c['billing_day_of_month'], 5),
       status: '${c['status'] ?? 'ACTIVE'}',
       termsAndConditions: '${c['terms_and_conditions'] ?? ''}',
-      terminatedAt: '${c['terminated_at'] ?? ''}',
-      terminationReason: '${c['termination_reason'] ?? ''}',
+      terminatedAt: _nullableText(c['terminated_at']),
+      terminationReason: _nullableText(c['termination_reason']),
+      daysRemaining: _intOrNull(c['days_remaining']),
+      isOverdue: c['is_overdue'] == true,
+      overdueDays: _int(c['overdue_days']),
+      expiryState: _nullableText(c['expiry_state']),
+      currentRent: _double(c['current_rent'], _double(c['rental_price'])),
+      depositReceived: _double(deposit['received']),
+      depositBalance: _double(deposit['balance']),
+      depositStatus: _nullableText(deposit['status']),
+      terms: [
+        for (final t in (c['terms'] is List ? c['terms'] as List : const []))
+          if (t is Map<String, dynamic>)
+            ContractTermItem(
+              monthlyRent: _double(t['monthly_rent']),
+              effectiveFrom: _nullableText(t['effective_from']),
+              effectiveTo: _nullableText(t['effective_to']),
+            ),
+      ],
+      settlementRefund: _double(c['settlement_refund']),
+      settlementExtraDue: _double(c['settlement_extra_due']),
+      endedWithDebt: c['ended_with_debt'] == true,
     );
   }
+
+  /// null -> '' (không để chuỗi "null" lọt lên giao diện).
+  static String _nullableText(dynamic v) => v == null ? '' : '$v';
 
   static InvoiceItem _invoiceFromJson(
     Map<String, dynamic> i,
@@ -755,6 +779,48 @@ class AppDataRepository extends ChangeNotifier {
     // Đang có lượt đồng bộ khác -> được gộp thành một lượt chạy tiếp (không bị bỏ qua).
     await syncWithBackend();
     return null;
+  }
+
+  /// Cảnh báo đồng bộ phòng / khách sang Property / Tenant của thao tác hợp đồng gần nhất (null = ổn).
+  /// Hợp đồng đã được lưu; chủ trọ có thể chạy lại bằng [resyncContract].
+  String? lastSyncWarning;
+
+  static String? _syncWarningFrom(dynamic data) {
+    final sync = data is Map ? data['sync'] : null;
+    if (sync is! Map || sync['ok'] != false) return null;
+    final parts = <String>[];
+    for (final k in ['room', 'tenant']) {
+      final part = sync[k];
+      if (part is Map && part['status'] == 'FAILED') {
+        parts.add('${k == 'room' ? 'Phòng' : 'Khách'}: ${part['detail'] ?? 'lỗi'}');
+      }
+    }
+    return 'Hợp đồng đã lưu nhưng chưa đồng bộ được trạng thái (${parts.join('; ')}). Hãy bấm "Đồng bộ lại".';
+  }
+
+  /// Chạy lại đồng bộ phòng / khách cho hợp đồng đã có hiệu lực hoặc đã kết thúc.
+  Future<String?> resyncContract(int id) async {
+    if (!isBackendConnected) return offlineWriteError;
+    final res = await _remoteWriteWithData(() => ApiClient.post('${ApiConstants.contracts}$id/sync/', {}));
+    return res.error;
+  }
+
+  /// Như [_remoteWrite] nhưng trả lại phản hồi (hoặc nội dung lỗi) để giao diện đọc kết quả quyết toán.
+  Future<ContractWriteResult> _remoteWriteWithData(Future<dynamic> Function() call) async {
+    final gen = _sessionGeneration;
+    dynamic data;
+    try {
+      data = await call();
+    } on ApiException catch (e) {
+      return ContractWriteResult(
+          error: gen == _sessionGeneration ? e.message : sessionChangedError, errorBody: e.body);
+    } catch (e) {
+      return ContractWriteResult(error: gen == _sessionGeneration ? e.toString() : sessionChangedError);
+    }
+    if (gen != _sessionGeneration) return const ContractWriteResult(error: sessionChangedError);
+    lastSyncWarning = _syncWarningFrom(data);
+    await syncWithBackend();
+    return ContractWriteResult(data: data is Map<String, dynamic> ? data : null);
   }
 
   // ---------------- CRUD PROPERTY ----------------
@@ -966,13 +1032,20 @@ class AppDataRepository extends ChangeNotifier {
     if (payload['room_id'] == null || payload['tenant_id'] == null) {
       return 'Vui lòng chọn Phòng và Người thuê hợp lệ.';
     }
-    return _remoteWrite(() => ApiClient.post(ApiConstants.contracts, payload));
+    final res = await _remoteWriteWithData(() => ApiClient.post(ApiConstants.contracts, payload));
+    return res.error;
   }
 
   Future<String?> updateContract(ContractItem updated) async {
     if (!isBackendConnected) return offlineWriteError;
-    return _remoteWrite(() => ApiClient.patch(
-        '${ApiConstants.contracts}${updated.id}/', _contractPayload(updated)));
+    // Hợp đồng đã hiệu lực: backend chỉ cho sửa điều khoản và ngày thu tiền (đổi ngày / giá phải qua gia hạn).
+    final payload = updated.status == 'DRAFT'
+        ? _contractPayload(updated)
+        : {
+            'terms_and_conditions': updated.termsAndConditions,
+            'billing_day_of_month': updated.billingDayOfMonth,
+          };
+    return _remoteWrite(() => ApiClient.patch('${ApiConstants.contracts}${updated.id}/', payload));
   }
 
   Future<String?> deleteContract(int id) async {
@@ -982,13 +1055,15 @@ class AppDataRepository extends ChangeNotifier {
 
   Future<String?> activateContract(int id) async {
     if (!isBackendConnected) return offlineWriteError;
-    return _remoteWrite(() => ApiClient.post('${ApiConstants.contracts}$id/activate/', {}));
+    final res = await _remoteWriteWithData(() => ApiClient.post('${ApiConstants.contracts}$id/activate/', {}));
+    return res.error;
   }
 
   Future<String?> extendContract(
     int id, {
     required String newEndDate,
     double? rentalPrice,
+    String rentEffectiveFrom = '',
     String note = '',
   }) async {
     if (!isBackendConnected) return offlineWriteError;
@@ -997,23 +1072,130 @@ class AppDataRepository extends ChangeNotifier {
           {
             'new_end_date': _toIsoDate(newEndDate),
             'rental_price': ?rentalPrice,
+            if (rentEffectiveFrom.trim().isNotEmpty) 'rent_effective_from': _toIsoDate(rentEffectiveFrom),
             if (note.isNotEmpty) 'note': note,
           },
         ));
   }
 
+  /// Ghi nhận khách rời phòng và quyết toán luôn trong một thao tác (còn nợ -> dừng ở TERMINATING).
   Future<String?> terminateContract(
     int id, {
     String? terminatedAt,
     String reason = '',
   }) async {
     if (!isBackendConnected) return offlineWriteError;
-    return _remoteWrite(() => ApiClient.post(
+    final result = await terminateContractDetailed(id, terminatedAt: terminatedAt, reason: reason, settle: true);
+    return result.error;
+  }
+
+  /// Chấm dứt (khách đã rời): hợp đồng -> TERMINATING, phòng vẫn bị giữ cho tới khi quyết toán.
+  /// `settle: true` quyết toán ngay trong cùng thao tác; còn nợ thì `settlementStatus == 'WAITING'`.
+  Future<ContractWriteResult> terminateContractDetailed(
+    int id, {
+    String? terminatedAt,
+    String reason = '',
+    bool settle = false,
+  }) async {
+    if (!isBackendConnected) return const ContractWriteResult(error: offlineWriteError);
+    return _remoteWriteWithData(() => ApiClient.post(
           '${ApiConstants.contracts}$id/terminate/',
           {
             if (terminatedAt != null && terminatedAt.trim().isNotEmpty)
               'terminated_at': _toIsoDate(terminatedAt),
             if (reason.isNotEmpty) 'reason': reason,
+            'settle': settle,
+          },
+        ));
+  }
+
+  /// Quyết toán hợp đồng đang TERMINATING. Còn nợ sau khi trừ cọc -> lỗi 409 (hợp đồng giữ nguyên)
+  /// trừ khi `endWithDebt` kèm `debtReason` (kết thúc với công nợ tồn).
+  Future<ContractWriteResult> settleContract(
+    int id, {
+    double additionalCharges = 0,
+    String additionalChargesNote = '',
+    bool endWithDebt = false,
+    String debtReason = '',
+  }) async {
+    if (!isBackendConnected) return const ContractWriteResult(error: offlineWriteError);
+    return _remoteWriteWithData(() => ApiClient.post(
+          '${ApiConstants.contracts}$id/settle/',
+          {
+            'additional_charges': additionalCharges,
+            if (additionalChargesNote.trim().isNotEmpty) 'additional_charges_note': additionalChargesNote.trim(),
+            'end_with_debt': endWithDebt,
+            if (debtReason.trim().isNotEmpty) 'debt_reason': debtReason.trim(),
+          },
+        ));
+  }
+
+  Future<SettlementPreview> fetchSettlementPreview(int id, {double additionalCharges = 0}) async {
+    _ensureConnected();
+    final gen = _sessionGeneration;
+    final res = await ApiClient.get(
+        '${ApiConstants.contracts}$id/settlement-preview/?additional_charges=${additionalCharges.toStringAsFixed(2)}');
+    _ensureSameSession(gen);
+    if (res is! Map<String, dynamic>) throw ApiException('Phản hồi xem trước quyết toán không hợp lệ.');
+    return SettlementPreview(
+      depositBalance: _double(res['deposit_balance']),
+      billingDebt: _double(res['billing_debt']),
+      additionalCharges: _double(res['additional_charges']),
+      totalCharges: _double(res['total_charges']),
+      offset: _double(res['offset']),
+      refund: _double(res['refund']),
+      extraDue: _double(res['extra_due']),
+    );
+  }
+
+  Future<DepositLedger> fetchContractDeposits(int id) async {
+    _ensureConnected();
+    final gen = _sessionGeneration;
+    final res = await ApiClient.get('${ApiConstants.contracts}$id/deposits/');
+    _ensureSameSession(gen);
+    if (res is! Map<String, dynamic> || res['summary'] is! Map<String, dynamic> || res['entries'] is! List) {
+      throw ApiException('Phản hồi sổ tiền cọc không hợp lệ từ API Gateway.');
+    }
+    final sum = res['summary'] as Map<String, dynamic>;
+    return DepositLedger(
+      agreed: _double(sum['required']),
+      received: _double(sum['received']),
+      offset: _double(sum['offset']),
+      refunded: _double(sum['refunded']),
+      balance: _double(sum['balance']),
+      status: _nullableText(sum['status']),
+      entries: [
+        for (final e in res['entries'] as List)
+          if (e is Map<String, dynamic>)
+            DepositEntryItem(
+              id: _int(e['id']),
+              entryType: _nullableText(e['entry_type']),
+              entryTypeDisplay: '${e['entry_type_display'] ?? e['entry_type'] ?? ''}',
+              amount: _double(e['amount']),
+              method: _nullableText(e['method']),
+              entryDate: _nullableText(e['entry_date']),
+              note: _nullableText(e['note']),
+            ),
+      ],
+    );
+  }
+
+  /// Ghi nhận thu tiền cọc. `operationId` giữ nguyên khi thử lại để backend không ghi trùng.
+  Future<String?> receiveDeposit(
+    int id, {
+    required double amount,
+    required String operationId,
+    String? method,
+    String note = '',
+  }) async {
+    if (!isBackendConnected) return offlineWriteError;
+    return _remoteWrite(() => ApiClient.post(
+          '${ApiConstants.contracts}$id/deposits/',
+          {
+            'amount': amount,
+            'operation_id': operationId,
+            if (method != null && method.isNotEmpty) 'method': method,
+            if (note.trim().isNotEmpty) 'note': note.trim(),
           },
         ));
   }

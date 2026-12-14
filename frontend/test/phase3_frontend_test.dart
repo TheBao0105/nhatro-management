@@ -236,18 +236,21 @@ void main() {
 
   // ------------------------------------------------------------------ Nút gọi API đang khóa
   group('Ẩn nút gọi API đang khóa Sprint', () {
-    testWidgets('Hợp đồng: không có tạo/sửa/xóa/kích hoạt/gia hạn/chấm dứt; vẫn xem lịch sử', (tester) async {
+    testWidgets('Hợp đồng: có tạo/sửa/xóa/kích hoạt/gia hạn/chấm dứt/tiền cọc và lịch sử', (tester) async {
       gw.data['/api/contracts/'] = [
         {'id': 1, 'contract_number': 'HD-1', 'status': 'ACTIVE'},
         {'id': 2, 'contract_number': 'HD-2', 'status': 'DRAFT'},
       ];
       await openApp(tester, '/contracts', role: 'LANDLORD');
       expect(find.text('HD-1'), findsOneWidget);
-      expect(find.text('+ Tạo hợp đồng'), findsNothing);
-      for (final t in ['Kích hoạt hợp đồng', 'Gia hạn hợp đồng', 'Thanh lý / Kết thúc', 'Chỉnh sửa', 'Xóa']) {
-        expect(find.byTooltip(t), findsNothing, reason: t);
+      expect(find.text('+ Tạo hợp đồng'), findsOneWidget);
+      // HD-1 (ACTIVE): gia hạn + chấm dứt; HD-2 (DRAFT): kích hoạt.
+      expect(find.byTooltip('Kích hoạt hợp đồng'), findsOneWidget);
+      expect(find.byTooltip('Gia hạn hợp đồng'), findsOneWidget);
+      expect(find.byTooltip('Thanh lý / Kết thúc'), findsOneWidget);
+      for (final t in ['Tiền đặt cọc', 'Lịch sử hợp đồng', 'Chỉnh sửa', 'Xóa']) {
+        expect(find.byTooltip(t), findsNWidgets(2), reason: t);
       }
-      expect(find.byTooltip('Lịch sử hợp đồng'), findsNWidgets(2));
     });
 
     testWidgets('Hóa đơn: không có lập/sửa/xóa/thu tiền/hủy (cả khi danh sách rỗng)', (tester) async {

@@ -63,25 +63,47 @@ class MyContractsPage extends StatelessWidget {
                 AppTableColumn(
                   label: 'THỜI HẠN',
                   width: 200,
-                  cellBuilder: (c) => Text('${c.startDate} → ${c.endDate}', style: AppTypography.body),
+                  cellBuilder: (c) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${c.startDate} → ${c.endDate}', style: AppTypography.body),
+                      if (c.daysRemaining != null && c.isRunning)
+                        Text(
+                          c.isOverdue ? 'Quá hạn ${c.overdueDays} ngày' : 'Còn ${c.daysRemaining} ngày',
+                          style: AppTypography.captionSm.copyWith(
+                            color: c.isOverdue
+                                ? AppColors.error
+                                : (c.expiryState == 'EXPIRING_SOON' ? AppColors.warningText : null),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 AppTableColumn(
                   label: 'GIÁ THUÊ',
                   width: 140,
                   cellBuilder: (c) => Text(
-                    AppFormatters.currency(c.rentPrice),
+                    AppFormatters.currency(c.currentRent > 0 ? c.currentRent : c.rentPrice),
                     style: AppTypography.bodyBold.copyWith(color: AppColors.secondary),
                   ),
                 ),
                 AppTableColumn(
                   label: 'TIỀN CỌC',
                   width: 140,
-                  cellBuilder: (c) => Text(AppFormatters.currency(c.depositAmount), style: AppTypography.body),
+                  cellBuilder: (c) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(AppFormatters.currency(c.depositAmount), style: AppTypography.body),
+                      Text('Đang giữ ${AppFormatters.currency(c.depositBalance)}', style: AppTypography.captionSm),
+                    ],
+                  ),
                 ),
                 AppTableColumn(
                   label: 'TRẠNG THÁI',
                   width: 150,
-                  cellBuilder: (c) => StatusBadge.fromContractStatus(c.status),
+                  cellBuilder: (c) => StatusBadge.fromContractStatus(c.displayStatus),
                 ),
               ],
             ),

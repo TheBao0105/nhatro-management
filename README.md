@@ -28,11 +28,12 @@ API Gateway :8000  ── /api/system/health/      (kiểm tra /health/ của 5 
 | **Identity** | 8001 | Đăng ký, đăng nhập, JWT access/refresh, đăng xuất (blacklist), đổi mật khẩu, tài khoản, role |
 | **Property & Maintenance** | 8002 | Nhà trọ (mã, khu vực, trạng thái ACTIVE/INACTIVE/DELETED), phòng (loại, giá, diện tích, số người tối đa/hiện tại, trạng thái), tìm kiếm/lọc/sắp xếp, bảo trì & lịch sử bảo trì |
 | **Tenant** | 8003 | Hồ sơ người thuê, liên hệ, lịch sử thuê (**không** quản lý mật khẩu) |
-| **Contract** | 8004 | Hợp đồng: tạo, cập nhật, kích hoạt, gia hạn, kết thúc, lịch sử |
+| **Contract** | 8004 | Hợp đồng: tạo, xem, gia hạn (đổi giá không hồi tố), kết thúc + quyết toán, sổ cái tiền cọc, theo dõi hạn / quá hạn |
 | **Billing & Notification** | 8005 | Hóa đơn (phòng/điện/nước/dịch vụ), thanh toán, công nợ, thông báo |
 
 **Nguyên tắc SOA đang áp dụng**
 - Mỗi service chạy với settings riêng (`backend/config/service_settings/<service>.py`): chỉ cài app của nó và chỉ có database của nó → không thể truy vấn model của service khác.
+- **Đồng bộ phòng/khách (Contract → Property/Tenant):** tạo hợp đồng ACTIVE hoặc kích hoạt → phòng `OCCUPIED`, khách `ACTIVE` (gắn `room_id`); quyết toán xong (`TERMINATED`) → phòng `AVAILABLE`, khách `MOVED_OUT` (trừ khi khách còn hợp đồng khác). Phòng đang bảo trì/ngừng hoạt động không bị đổi. Gọi bằng JWT của người dùng sau khi hợp đồng đã commit; nếu lỗi, hợp đồng vẫn lưu và phản hồi có `sync.ok=false` để chạy lại `POST /contracts/{id}/sync/` (idempotent). Chưa có hàng đợi/outbox tự thử lại.
 - Liên kết giữa service bằng **ID** (`owner_id`, `room_id`, `tenant_id`, `contract_id`, `user_id`), không có Foreign Key chéo.
 - Xác thực **stateless**: Identity ký JWT có claim `role`, `username`, `full_name`, `is_superuser`; các service khác chỉ xác minh chữ ký (cùng `JWT_SIGNING_KEY`), không đọc DB Identity.
 - Flutter gửi request API qua Gateway. Khi chạy với `--web`, mỗi cổng service cũng phục vụ trang điều hướng đến giao diện của service đó.
@@ -146,7 +147,7 @@ trạng thái lỗi và giữ dữ liệu đã tải trong phiên hiện tại n
 | Phòng | `/api/rooms/?property_id=&status=&min_price=&max_price=&min_area=&max_area=&max_occupants=&floor=&district=&search=&sort=price_asc\|price_desc\|area_asc\|area_desc\|name_asc\|created_desc` · `GET/PATCH {id}/status/` · `{id}/check_rentable/` · `available/` · `occupied/` · `maintenance/` |
 | Bảo trì | `/api/maintenance/?status=&priority=&room_id=&property_id=&search=` · `POST {id}/update_status/` · `{id}/start/` · `{id}/record_cost/` · `{id}/complete/` · `{id}/cancel/` · `GET {id}/history/` · `/api/maintenance-history/` |
 | Người thuê | `/api/tenants/?search=&status=&room_id=` · `GET/POST {id}/history/` · `summary/` |
-| Hợp đồng | `/api/contracts/?status=&room_id=&tenant_id=` · `POST {id}/activate/` · `{id}/extend/` · `{id}/terminate/` · `GET {id}/history/` · `summary/` |
+| Hợp đồng | `/api/contracts/?status=&room_id=&tenant_id=&search=&overdue=true&expiring_within=&ordering=` · `POST {id}/activate/` · `{id}/extend/` (alias `renew/`) · `{id}/deposits/` (GET sổ cọc, POST thu cọc) · `{id}/terminate/` (khách rời → TERMINATING) · `GET {id}/settlement-preview/` · `POST {id}/settle/` (→ TERMINATED) · `POST {id}/sync/` (chạy lại đồng bộ phòng/khách) · `GET {id}/history/` · `expiring/?days=` · `summary/` |
 | Hóa đơn | `/api/billing/invoices/?status=UNPAID\|PAID\|OVERDUE\|DEBT` · `POST {id}/pay/` · `{id}/cancel/` · `GET debt/` · `summary/` |
 | Thông báo | `/api/notifications/?unread=1&category=` · `POST {id}/read/` · `POST read-all/` |
 
