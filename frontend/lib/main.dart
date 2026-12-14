@@ -20,6 +20,7 @@ import 'features/property/presentation/property_page.dart';
 import 'features/system/presentation/system_page.dart';
 import 'features/tenant_portal/presentation/my_bills_page.dart';
 import 'features/tenant_portal/presentation/my_contracts_page.dart';
+import 'features/tenant_portal/presentation/my_personal_profile_page.dart';
 import 'features/tenant_portal/presentation/my_profile_page.dart';
 import 'features/tenant_portal/presentation/my_room_page.dart';
 import 'features/room/presentation/room_create_page.dart';
@@ -220,6 +221,7 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
           _page(RoleAccess.myBills, const MyBillsPage()),
           // Chung
           _page(RoleAccess.notifications, const NotificationPage()),
+          _page(RoleAccess.myPersonalProfile, const MyPersonalProfilePage()),
           _page(RoleAccess.settings, const SettingsPage()),
           GoRoute(
             path: RoleAccess.forbiddenRoute,

@@ -36,6 +36,7 @@ class RoleAccess {
   static const notifications = '/notifications';
   static const system = '/system';
   static const settings = '/settings';
+  static const myPersonalProfile = '/my-personal-profile';
   static const myRoom = '/my-room';
   static const myProfile = '/my-profile';
   static const myContracts = '/my-contracts';
@@ -58,7 +59,7 @@ class RoleAccess {
   };
 
   /// Trang chung cho mọi người dùng đã đăng nhập.
-  static const _sharedRoutes = [home, notifications, settings];
+  static const _sharedRoutes = [home, notifications, settings, myPersonalProfile];
 
   static const _landlordRoutes = [properties, rooms, tenants, contracts, bills];
   static const _adminOnlyRoutes = [accounts, system];
@@ -123,7 +124,7 @@ class RoleAccess {
     return const [
       RoleMenuItem('Dashboard cá nhân', home, Icons.dashboard_outlined),
       RoleMenuItem('Phòng đang thuê', myRoom, Icons.door_front_door_outlined),
-      RoleMenuItem('Hồ sơ của tôi', myProfile, Icons.badge_outlined),
+      RoleMenuItem('Hồ sơ thuê trọ', myProfile, Icons.badge_outlined),
       RoleMenuItem('Hợp đồng của tôi', myContracts, Icons.description_outlined),
       RoleMenuItem('Hóa đơn của tôi', myBills, Icons.payments_outlined),
       RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
@@ -151,9 +152,10 @@ class RoleAccess {
       bills: 'Hóa đơn',
       notifications: 'Thông báo',
       system: 'Quản trị hệ thống',
+      myPersonalProfile: 'Hồ sơ cá nhân',
       settings: 'Cài đặt',
       myRoom: 'Phòng đang thuê',
-      myProfile: 'Hồ sơ của tôi',
+      myProfile: 'Hồ sơ cho thuê',
       myContracts: 'Hợp đồng của tôi',
       myBills: 'Hóa đơn của tôi',
       maintenance: 'Bảo trì & sửa chữa',

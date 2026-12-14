@@ -7,11 +7,10 @@ import '../../../core/widgets/app_table.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
 import '../../../shared/services/app_data_repository.dart';
 import '../widgets/portal_widgets.dart';
 
-/// TENANT — Hồ sơ của tôi (chỉ xem): tài khoản đăng nhập (Identity) + hồ sơ người thuê (Tenant Service,
+/// TENANT — Hồ sơ cho thuê (chỉ xem): hồ sơ người thuê (Tenant Service,
 /// chỉ hồ sơ gắn với user_id của chính tài khoản này).
 class MyProfilePage extends StatelessWidget {
   const MyProfilePage({super.key});
@@ -19,33 +18,17 @@ class MyProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppDataRepository>();
-    final auth = context.watch<AuthProvider>();
-    final user = auth.user ?? const <String, dynamic>{};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeader(
-          title: 'Hồ sơ của tôi',
+          title: 'Hồ sơ cho thuê',
           subtitle: 'Thông tin tài khoản và hồ sơ người thuê do chủ trọ quản lý.',
         ),
         const ReadOnlyNote(
           'Hồ sơ người thuê chỉ xem; liên hệ chủ trọ nếu cần sửa. '
           'Thông tin tài khoản và mật khẩu cập nhật ở mục Cài đặt.',
         ),
-        AppSurfaceCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Tài khoản đăng nhập', style: AppTypography.sectionTitle),
-              const SizedBox(height: AppSpacing.md),
-              InfoRow('Tên đăng nhập', '${user['username'] ?? ''}'),
-              InfoRow('Họ tên', auth.displayName),
-              InfoRow('Email', '${user['email'] ?? ''}'),
-              InfoRow('Số điện thoại', '${user['phone_number'] ?? ''}'),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xxl),
         SectionListGate(
           state: repo.sectionState(DataSection.tenants),
           isSyncing: repo.isSyncing,
