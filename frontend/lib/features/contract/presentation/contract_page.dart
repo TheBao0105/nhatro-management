@@ -325,13 +325,12 @@ class _ContractPageState extends State<ContractPage> {
           AppButton(
             label: 'Đồng bộ lại',
             onPressed: () async {
-              final err = await repo.resyncContract(item.id);
+              final error = await repo.resyncContract(item.id) ?? repo.lastSyncWarning;
               if (!ctx.mounted) return;
               Navigator.pop(ctx);
-              if (err != null) {
-                showErrorToast(context, err);
-              } else if (repo.lastSyncWarning != null) {
-                showErrorToast(context, repo.lastSyncWarning!);
+              if (!mounted) return;
+              if (error != null) {
+                showErrorToast(context, error);
               } else {
                 showSuccessToast(context, 'Đã đồng bộ phòng và khách');
               }

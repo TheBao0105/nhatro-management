@@ -136,17 +136,24 @@ class ErrorState extends StatelessWidget {
   }
 }
 
-void showSuccessToast(BuildContext context, String message) {
+void showSuccessToast(BuildContext context, String message) => _showToast(context, message, isError: false);
+
+void showErrorToast(BuildContext context, String message) => _showToast(context, message, isError: true);
+
+void _showToast(BuildContext context, String message, {required bool isError}) {
   ScaffoldMessenger.of(context).clearSnackBars();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       behavior: SnackBarBehavior.floating,
-      width: 420,
-      backgroundColor: AppColors.textPrimary,
+      width: isError ? 440 : 420,
+      backgroundColor: isError ? AppColors.errorText : AppColors.textPrimary,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       content: Row(
         children: [
-          const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 18),
+          if (isError)
+            const Icon(Icons.error_outline_rounded, color: AppColors.surface, size: 18)
+          else
+            const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -159,31 +166,6 @@ void showSuccessToast(BuildContext context, String message) {
     ),
   );
 }
-
-void showErrorToast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).clearSnackBars();
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      width: 440,
-      backgroundColor: AppColors.errorText,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      content: Row(
-        children: [
-          const Icon(Icons.error_outline_rounded, color: AppColors.surface, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTypography.bodyMedium.copyWith(color: AppColors.surface),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 
 /// Cảnh báo khi lần tải mới nhất của một nhóm dữ liệu lỗi nhưng vẫn còn dữ liệu thật
 /// của lần tải trước đang hiển thị. Có nút "Thử lại" gọi lại cơ chế đồng bộ.

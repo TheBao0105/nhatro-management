@@ -16,11 +16,6 @@ class AppFormatters {
     return v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
   }
 
-  static String date(DateTime? dt) {
-    if (dt == null) return '—';
-    return DateFormat('dd/MM/yyyy').format(dt);
-  }
-
   static String dateStr(String? raw) {
     if (raw == null || raw.isEmpty) return '—';
     final parsed = DateTime.tryParse(raw);

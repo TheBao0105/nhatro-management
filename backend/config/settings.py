@@ -6,7 +6,7 @@ và API Gateway chạy ở `backend/api_gateway` (xem run_all_services.py).
 
 File này nạp cả 5 app + 5 database (định tuyến bằng ServiceDatabaseRouter) chỉ để
 phục vụ các tác vụ quản trị/dev:
-  - python seed_data.py                         (nạp dữ liệu mẫu vào DB của từng service)
+  - python scripts/seed_data.py                 (nạp dữ liệu mẫu vào DB của từng service)
   - python manage.py migrate --database=<alias> (migrate thủ công từng DB)
   - Django admin tổng hợp khi debug
 """
@@ -60,6 +60,8 @@ DATABASES = {
     'billing_db': service_database('billing'),
 }
 DATABASE_ROUTERS = ['config.db_router.ServiceDatabaseRouter']
+if DATABASES['default']['ENGINE'] == 'mssql':
+    MIGRATION_MODULES = {'token_blacklist': 'config.blacklist_migrations'}
 
 AUTH_USER_MODEL = 'identity_service.User'
 

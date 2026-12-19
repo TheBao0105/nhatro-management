@@ -1,4 +1,5 @@
 class PropertyItem {
+  final int? ownerId;
   final int id;
   final String code;
   final String name;
@@ -18,6 +19,7 @@ class PropertyItem {
   final String description;
 
   const PropertyItem({
+    this.ownerId,
     required this.id,
     required this.code,
     required this.name,
@@ -53,6 +55,7 @@ class PropertyItem {
     String? description,
   }) {
     return PropertyItem(
+      ownerId: ownerId,
       id: id,
       code: code ?? this.code,
       name: name ?? this.name,
@@ -520,6 +523,12 @@ class InvoiceItem {
   final double waterCost;
   final double otherServiceCost;
   final double totalAmount;
+  final double depositCredit;
+  final String paymentMethod;
+  final bool hasPaymentRef;
+  bool get outstanding => status == 'UNPAID' || status == 'OVERDUE';
+  double get amountDue => outstanding ? totalAmount - depositCredit : 0;
+  double get displayAmount => outstanding ? amountDue : totalAmount;
   final String dueDate;
   final String status; // PAID, UNPAID, OVERDUE, CANCELLED
 
@@ -546,6 +555,9 @@ class InvoiceItem {
     this.waterCost = 0,
     this.otherServiceCost = 0,
     required this.totalAmount,
+    this.depositCredit = 0,
+    this.paymentMethod = '',
+    this.hasPaymentRef = false,
     required this.dueDate,
     required this.status,
   });
@@ -700,6 +712,8 @@ class MaintenanceHistoryItem {
 }
 
 class NotificationItem {
+  final int? roomId;
+  final int? userId;
   final int id;
   final String title;
   final String message;
@@ -708,6 +722,8 @@ class NotificationItem {
   final bool isRead;
 
   const NotificationItem({
+    this.roomId,
+    this.userId,
     required this.id,
     required this.title,
     required this.message,
@@ -718,6 +734,8 @@ class NotificationItem {
 
   NotificationItem copyWith({bool? isRead}) {
     return NotificationItem(
+      roomId: roomId,
+      userId: userId,
       id: id,
       title: title,
       message: message,

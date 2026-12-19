@@ -12,7 +12,6 @@ class AppSpacing {
   static const double lg = 16;
   static const double xl = 20;
   static const double xxl = 24;
-  static const double xxxl = 32;
 
   static const double sidebarWidth = 288;
   static const double topBarHeight = 64;
@@ -49,22 +48,6 @@ class AppSpacing {
       blurRadius: 4,
       offset: Offset(0, 2),
       spreadRadius: -2,
-    ),
-  ];
-
-  /// Level 3 — Modal Dialogs & Sticky Navigation
-  static const List<BoxShadow> shadowLevel3 = [
-    BoxShadow(
-      color: Color(0x140F172A),
-      blurRadius: 15,
-      offset: Offset(0, 10),
-      spreadRadius: -3,
-    ),
-    BoxShadow(
-      color: Color(0x0A0F172A),
-      blurRadius: 6,
-      offset: Offset(0, 4),
-      spreadRadius: -4,
     ),
   ];
 }

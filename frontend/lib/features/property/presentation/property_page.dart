@@ -15,6 +15,7 @@ import '../../../core/widgets/pagination_widget.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/models/app_models.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/services/app_data_repository.dart';
 import 'widgets/property_header_card.dart';
 
@@ -193,6 +194,8 @@ class _PropertyPageState extends State<PropertyPage> {
 
   void _showPropertyDetails(PropertyItem item) {
     final repo = context.read<AppDataRepository>();
+    final ownerId = item.ownerId;
+    final ownerName = ownerId == null ? null : context.read<AuthProvider?>()?.propertyOwnerName(ownerId);
     final rooms = repo.rooms.where((r) => r.propertyId == item.id).toList();
     final roomState = repo.sectionState(DataSection.rooms);
     // Chỉ nói "chưa có phòng" khi danh sách phòng đã tải thành công.
@@ -212,6 +215,7 @@ class _PropertyPageState extends State<PropertyPage> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Row(
           children: [
             CodeBadge(item.code),
@@ -226,6 +230,18 @@ class _PropertyPageState extends State<PropertyPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              FutureBuilder<String?>(
+                future: ownerName,
+                builder: (context, snapshot) {
+                  final label = ownerId == null
+                      ? 'Chưa gán chủ trọ'
+                      : snapshot.connectionState == ConnectionState.waiting
+                          ? 'Đang tải…'
+                          : snapshot.data ?? 'Tài khoản #$ownerId';
+                  return Text('Chủ trọ: $label', style: AppTypography.bodySemiBold);
+                },
+              ),
+              const SizedBox(height: 6),
               Text('Địa chỉ: ${item.displayAddress}', style: AppTypography.body),
               const SizedBox(height: 6),
               Text('Khu vực: ${item.district}', style: AppTypography.caption),
@@ -234,12 +250,12 @@ class _PropertyPageState extends State<PropertyPage> {
                 Text('Mô tả: ${item.description}', style: AppTypography.body),
               ],
               const Divider(height: 24),
-              Row(
+              Wrap(
+                spacing: 24,
+                runSpacing: 8,
                 children: [
                   _MiniStat(label: 'Tổng số phòng', value: '${item.totalRooms}'),
-                  const SizedBox(width: 24),
                   _MiniStat(label: 'Đang thuê', value: '${item.occupiedRooms}'),
-                  const SizedBox(width: 24),
                   _MiniStat(label: 'Còn trống', value: '${item.availableRooms}'),
                 ],
               ),

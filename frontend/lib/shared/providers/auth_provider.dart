@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-import '../core/constants/api_constants.dart';
-import '../shared/services/api_client.dart';
+import '../../core/auth/role_access.dart';
+import '../../core/constants/api_constants.dart';
+import '../services/api_client.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
@@ -42,9 +43,19 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Vai trò quản lý chính thức (ADMIN, LANDLORD). STAFF legacy không có quyền quản lý trên giao diện.
-  bool get isManager => const {'ADMIN', 'LANDLORD'}.contains(role);
+  bool get isManager => RoleAccess.isManager(role);
 
-  bool get isAdmin => role == 'ADMIN';
+  bool get isAdmin => RoleAccess.isAdmin(role);
+
+  Future<String?> propertyOwnerName(int id) async {
+    final viewer = _user?['id'];
+    if (viewer == id) return displayName;
+    if (!isAdmin || viewer == null) return null;
+    final account = await ApiClient.get('${ApiConstants.users}$id/');
+    if (!isAdmin || viewer != _user?['id'] || account is! Map || account['id'] != id) return null;
+    final name = '${account['full_name'] ?? ''}'.trim();
+    return name.isNotEmpty ? name : account['username'] as String?;
+  }
 
   /// Khôi phục phiên đã lưu và xác minh token với Identity Service (/auth/me/).
   Future<void> restoreSession() async {
@@ -83,17 +94,25 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> login(String username, String password) async {
+  Future<bool> login(String username, String password) =>
+      _signIn(() => ApiClient.login(username.trim(), password));
+
+  Future<bool> loginDemo(String username) =>
+      _signIn(() => ApiClient.loginDemo(username), demo: true);
+
+  Future<bool> _signIn(Future<Map<String, dynamic>> Function() authenticate, {bool demo = false}) async {
     _sessionRevision++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      _user = await ApiClient.login(username.trim(), password);
+      _user = await authenticate();
       _status = AuthStatus.authenticated;
       return true;
     } on ApiException catch (e) {
-      _errorMessage = e.isUnauthorized ? 'Sai tên đăng nhập hoặc mật khẩu.' : e.message;
+      _errorMessage = demo && (e.isUnauthorized || e.statusCode == 404)
+          ? 'Đăng nhập nhanh không khả dụng. Hãy đăng nhập thủ công hoặc kiểm tra cấu hình Dev.'
+          : e.isUnauthorized ? 'Sai tên đăng nhập hoặc mật khẩu.' : e.message;
       _status = AuthStatus.unauthenticated;
       return false;
     } finally {
@@ -166,13 +185,14 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Lấy danh sách tài khoản mẫu khi backend bật DEBUG=True (/auth/test-users/).
+  /// Chỉ hiển thị tài khoản mẫu được Identity cấu hình trên máy Dev.
   Future<List<Map<String, dynamic>>> fetchTestAccounts() async {
     try {
       final res = await ApiClient.get(ApiConstants.testUsers, requireAuth: false);
       if (res is Map<String, dynamic> && res['test_accounts'] is List) {
         return (res['test_accounts'] as List)
             .whereType<Map<String, dynamic>>()
+            .where((item) => item['username'] is String && !item.containsKey('password'))
             .toList();
       }
     } catch (_) {

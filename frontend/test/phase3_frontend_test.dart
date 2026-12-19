@@ -12,7 +12,7 @@ import 'package:http/testing.dart';
 import 'package:nhatro_frontend/core/widgets/status_badge.dart';
 import 'package:nhatro_frontend/features/tenant_portal/presentation/tenant_dashboard.dart';
 import 'package:nhatro_frontend/main.dart';
-import 'package:nhatro_frontend/providers/auth_provider.dart';
+import 'package:nhatro_frontend/shared/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';

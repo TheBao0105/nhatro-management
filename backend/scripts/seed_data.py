@@ -12,8 +12,13 @@ SEED_ADMIN_PASSWORD / SEED_LANDLORD_PASSWORD / SEED_TENANT_PASSWORD.
 """
 import os
 import sys
-import django
 from datetime import timedelta
+from pathlib import Path
+
+import django
+
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Console Windows (cp1252) không in được emoji/tiếng Việt khi stdout bị chuyển hướng.
 for _stream in (sys.stdout, sys.stderr):
@@ -411,7 +416,7 @@ def seed():
     Notification.objects.using('billing_db').get_or_create(
         user_id=tenant.id, title='Hóa đơn tháng %s/%s' % (today.month, today.year),
         defaults={'content': 'Bạn có hóa đơn cần thanh toán trước hạn.',
-                  'category': 'INVOICE', 'created_by_id': landlord_id})
+                  'category': 'INVOICE', 'created_by_id': landlord_id, 'room_id': room_301.id})
 
     print("\n✅ SEEDING COMPLETED SUCCESSFULLY cho cả 5 service!")
 

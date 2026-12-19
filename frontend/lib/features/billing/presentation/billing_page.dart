@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/config/sprint_features.dart';
 import '../../../core/constants/app_colors.dart';
+import 'payment_dialog.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
@@ -41,31 +43,50 @@ class _BillingPageState extends State<BillingPage> {
   void _openInvoiceForm([InvoiceItem? existing]) {
     final repo = context.read<AppDataRepository>();
     final formKey = GlobalKey<FormState>();
-    final codeCtrl = TextEditingController(
-      text: existing?.code ?? 'HDN-202611-0${repo.invoices.length + 1}',
-    );
-    final monthCtrl = TextEditingController(text: '${existing?.month ?? 11}');
-    final yearCtrl = TextEditingController(text: '${existing?.year ?? 2026}');
-    final roomFeeCtrl = TextEditingController(
-      text: '${(existing?.roomFee ?? 3500000).toInt()}',
-    );
-    final elecOldCtrl = TextEditingController(text: '${existing?.electricityOld ?? 100}');
-    final elecNewCtrl = TextEditingController(text: '${existing?.electricityNew ?? 150}');
-    final elecPriceCtrl = TextEditingController(
-      text: '${(existing?.electricityUnitPrice ?? 3500).toInt()}',
-    );
-    final waterOldCtrl = TextEditingController(text: '${existing?.waterOld ?? 20}');
-    final waterNewCtrl = TextEditingController(text: '${existing?.waterNew ?? 28}');
-    final waterPriceCtrl = TextEditingController(
-      text: '${(existing?.waterUnitPrice ?? 18000).toInt()}',
-    );
-    final otherFeeCtrl = TextEditingController(
-      text: '${(existing?.otherServiceCost ?? 100000).toInt()}',
-    );
-    final dueCtrl = TextEditingController(text: existing?.dueDate ?? '2026-11-25');
-    int? selectedRoomId = existing?.roomId ?? (repo.rooms.isNotEmpty ? repo.rooms.first.id : null);
-    int? selectedTenantId =
-        existing?.tenantId ?? (repo.tenants.isNotEmpty ? repo.tenants.first.id : null);
+    final now = DateTime.now();
+    final contracts = repo.contracts.where((c) => c.isRunning || c.status == 'TERMINATING').toList();
+    if (contracts.isEmpty) {
+      showErrorToast(context, 'Cần hợp đồng đang thuê hoặc chờ quyết toán để lập hóa đơn.');
+      return;
+    }
+    ContractItem? selected = contracts.where((c) => c.id == existing?.contractId).firstOrNull;
+    final monthCtrl = TextEditingController(text: '${existing?.month ?? now.month}');
+    final yearCtrl = TextEditingController(text: '${existing?.year ?? now.year}');
+    final roomFeeCtrl = TextEditingController(text: '${existing?.roomFee ?? 0}');
+    final elecOldCtrl = TextEditingController(text: '${existing?.electricityOld ?? 0}');
+    final elecNewCtrl = TextEditingController(text: '${existing?.electricityNew ?? 0}');
+    final elecPriceCtrl = TextEditingController(text: '${existing?.electricityUnitPrice ?? 0}');
+    final waterOldCtrl = TextEditingController(text: '${existing?.waterOld ?? 0}');
+    final waterNewCtrl = TextEditingController(text: '${existing?.waterNew ?? 0}');
+    final waterPriceCtrl = TextEditingController(text: '${existing?.waterUnitPrice ?? 0}');
+    final otherFeeCtrl = TextEditingController(text: '${existing?.otherServiceCost ?? 0}');
+    final dueCtrl = TextEditingController(text: existing?.dueDate ?? '');
+    bool saving = false;
+
+    void updatePeriod() {
+      final c = selected;
+      final month = int.tryParse(monthCtrl.text);
+      final year = int.tryParse(yearCtrl.text);
+      if (c == null || month == null || year == null || year < 1 || year > 9999 || month < 1 || month > 12) {
+        return;
+      }
+      final first = DateTime(year, month).toIso8601String().split('T').first;
+      final day = first.compareTo(c.startDate) < 0 ? c.startDate : first;
+      final term = c.terms
+          .where(
+            (t) =>
+                t.effectiveFrom.compareTo(day) <= 0 &&
+                (t.effectiveTo.isEmpty || t.effectiveTo.compareTo(day) >= 0),
+          )
+          .firstOrNull;
+      roomFeeCtrl.text = '${term?.monthlyRent ?? c.rentPrice}';
+      dueCtrl.text = DateTime(year, month, c.billingDayOfMonth).toIso8601String().split('T').first;
+    }
+
+    if (existing == null) {
+      monthCtrl.addListener(updatePeriod);
+      yearCtrl.addListener(updatePeriod);
+    }
 
     double calcTotal() {
       final rf = double.tryParse(roomFeeCtrl.text.trim()) ?? 0;
@@ -97,95 +118,53 @@ class _BillingPageState extends State<BillingPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppTextField(
-                            label: 'Mã hóa đơn (tự sinh nếu trống)',
-                            controller: codeCtrl,
+                    if (existing == null) ...[
+                      AppSelect<int?>(
+                        label: 'Hợp đồng · phòng · người thuê',
+                        width: null,
+                        value: selected?.id,
+                        options: [
+                          const AppSelectOption<int?>(value: null, label: 'Chọn hợp đồng'),
+                          for (final c in contracts)
+                            AppSelectOption<int?>(
+                              value: c.id,
+                              label: '${c.code} · ${c.roomName} · ${c.tenantName}',
+                            ),
+                        ],
+                        onChanged: (id) => setModalState(() {
+                          selected = contracts.where((c) => c.id == id).firstOrNull;
+                          updatePeriod();
+                        }),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppTextField(
+                              label: 'Tháng (1–12)',
+                              controller: monthCtrl,
+                              requiredField: true,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppTextField(
-                            label: 'Tháng (1–12)',
-                            controller: monthCtrl,
-                            requiredField: true,
-                            isNumber: true,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: AppTextField(label: 'Năm', controller: yearCtrl, requiredField: true),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppTextField(
-                            label: 'Năm',
-                            controller: yearCtrl,
-                            requiredField: true,
-                            isNumber: true,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
+                    ] else
+                      Text(
+                        '${existing.code} · ${existing.roomName} · ${existing.tenantName} · ${existing.billingMonth}',
+                      ),
+                    const SizedBox(height: 12),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: roomFeeCtrl,
+                      builder: (_, value, child) =>
+                          Text('Giá thuê đầu kỳ: ${AppFormatters.currency(double.tryParse(value.text))}'),
                     ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(
-                          child: AppSelect<int?>(
-                            label: 'Phòng *',
-                            width: null,
-                            value: repo.rooms.any((r) => r.id == selectedRoomId)
-                                ? selectedRoomId
-                                : null,
-                            options: [
-                              const AppSelectOption<int?>(value: null, label: 'Chọn phòng...'),
-                              for (final r in repo.rooms)
-                                AppSelectOption<int?>(
-                                  value: r.id,
-                                  label: '${r.name} — ${r.propertyName}',
-                                ),
-                            ],
-                            onChanged: (v) {
-                              final matched = v != null
-                                  ? repo.rooms.where((r) => r.id == v).firstOrNull
-                                  : null;
-                              setModalState(() {
-                                selectedRoomId = v;
-                                if (matched != null && existing == null) {
-                                  roomFeeCtrl.text = '${matched.rentPrice.toInt()}';
-                                }
-                              });
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppSelect<int?>(
-                            label: 'Người thuê *',
-                            width: null,
-                            value: repo.tenants.any((t) => t.id == selectedTenantId)
-                                ? selectedTenantId
-                                : null,
-                            options: [
-                              const AppSelectOption<int?>(value: null, label: 'Chọn người thuê...'),
-                              for (final t in repo.tenants)
-                                AppSelectOption<int?>(value: t.id, label: t.fullName),
-                            ],
-                            onChanged: (v) => setModalState(() => selectedTenantId = v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppTextField(
-                            label: 'Tiền phòng (VNĐ)',
-                            controller: roomFeeCtrl,
-                            requiredField: true,
-                            isNumber: true,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
                           child: AppTextField(
                             label: 'Phí dịch vụ khác (VNĐ)',
@@ -268,8 +247,8 @@ class _BillingPageState extends State<BillingPage> {
                         borderRadius: BorderRadius.circular(AppSpacing.badgeRadius),
                         border: Border.all(color: AppColors.primaryBorder),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
                         children: [
                           TextButton.icon(
                             onPressed: () => setModalState(() {}),
@@ -289,15 +268,33 @@ class _BillingPageState extends State<BillingPage> {
             ),
           ),
           actions: [
-            AppButton(
-              label: 'Hủy',
-              variant: AppButtonVariant.outlined,
-              onPressed: () => Navigator.pop(ctx),
-            ),
+            AppButton(label: 'Hủy', variant: AppButtonVariant.outlined, onPressed: () => Navigator.pop(ctx)),
             AppButton(
               label: existing == null ? 'Lập hóa đơn' : 'Lưu thay đổi',
               onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
+                if (saving || !formKey.currentState!.validate()) return;
+                final contract = selected;
+                final month = int.tryParse(monthCtrl.text.trim());
+                final year = int.tryParse(yearCtrl.text.trim());
+                final due = DateTime.tryParse(dueCtrl.text.trim());
+                if (contract == null ||
+                    month == null ||
+                    month < 1 ||
+                    month > 12 ||
+                    year == null ||
+                    year < 1 ||
+                    year > 9999 ||
+                    due == null ||
+                    due.toIso8601String().split('T').first != dueCtrl.text.trim()) {
+                  showErrorToast(ctx, 'Kiểm tra hợp đồng, tháng, năm và hạn thanh toán YYYY-MM-DD.');
+                  return;
+                }
+                for (final ctrl in [elecOldCtrl, elecNewCtrl, waterOldCtrl, waterNewCtrl]) {
+                  if ((int.tryParse(ctrl.text.trim()) ?? -1) < 0) {
+                    showErrorToast(ctx, 'Chỉ số điện nước cần là số nguyên không âm.');
+                    return;
+                  }
+                }
                 final eOld = int.tryParse(elecOldCtrl.text.trim()) ?? 0;
                 final eNew = int.tryParse(elecNewCtrl.text.trim()) ?? 0;
                 final wOld = int.tryParse(waterOldCtrl.text.trim()) ?? 0;
@@ -307,17 +304,9 @@ class _BillingPageState extends State<BillingPage> {
                   return;
                 }
 
-                final room = selectedRoomId != null
-                    ? repo.rooms.where((r) => r.id == selectedRoomId).firstOrNull
-                    : null;
-                final tenant = selectedTenantId != null
-                    ? repo.tenants.where((t) => t.id == selectedTenantId).firstOrNull
-                    : null;
-                final month = (int.tryParse(monthCtrl.text.trim()) ?? 11).clamp(1, 12);
-                final year = int.tryParse(yearCtrl.text.trim()) ?? 2026;
                 final rf = double.tryParse(roomFeeCtrl.text.trim()) ?? 0;
-                final ePrice = double.tryParse(elecPriceCtrl.text.trim()) ?? 3500;
-                final wPrice = double.tryParse(waterPriceCtrl.text.trim()) ?? 18000;
+                final ePrice = double.tryParse(elecPriceCtrl.text.trim()) ?? 0;
+                final wPrice = double.tryParse(waterPriceCtrl.text.trim()) ?? 0;
                 final other = double.tryParse(otherFeeCtrl.text.trim()) ?? 0;
                 final eCost = (eNew - eOld) * ePrice;
                 final wCost = (wNew - wOld) * wPrice;
@@ -325,13 +314,13 @@ class _BillingPageState extends State<BillingPage> {
 
                 final item = InvoiceItem(
                   id: existing?.id ?? DateTime.now().millisecondsSinceEpoch,
-                  roomId: selectedRoomId,
-                  tenantId: selectedTenantId,
-                  contractId: existing?.contractId,
-                  code: codeCtrl.text.trim(),
-                  tenantName: tenant?.fullName ?? existing?.tenantName ?? '—',
-                  roomName: room?.name ?? existing?.roomName ?? '—',
-                  propertyName: room?.propertyName ?? existing?.propertyName ?? '',
+                  roomId: contract.roomId,
+                  tenantId: contract.tenantId,
+                  contractId: contract.id,
+                  code: existing?.code ?? '',
+                  tenantName: contract.tenantName,
+                  roomName: contract.roomName,
+                  propertyName: contract.propertyName,
                   month: month,
                   year: year,
                   billingMonth: '$month/$year',
@@ -350,21 +339,16 @@ class _BillingPageState extends State<BillingPage> {
                   status: existing?.status ?? 'UNPAID',
                 );
 
-                final err = existing == null
-                    ? await repo.addInvoice(item)
-                    : await repo.updateInvoice(item);
+                saving = true;
+                final err = existing == null ? await repo.addInvoice(item) : await repo.updateInvoice(item);
+                saving = false;
                 if (!ctx.mounted || !mounted) return;
                 if (err != null) {
                   showErrorToast(context, err);
                   return;
                 }
                 Navigator.pop(ctx);
-                showSuccessToast(
-                  context,
-                  existing == null
-                      ? 'Đã lập hóa đơn "${codeCtrl.text.trim()}"'
-                      : 'Đã cập nhật hóa đơn "${codeCtrl.text.trim()}"',
-                );
+                showSuccessToast(context, existing == null ? 'Đã lập hóa đơn' : 'Đã cập nhật hóa đơn');
               },
             ),
           ],
@@ -373,14 +357,50 @@ class _BillingPageState extends State<BillingPage> {
     );
   }
 
-  Future<void> _markPaid(InvoiceItem item) async {
-    final err = await context.read<AppDataRepository>().payInvoice(item.id);
-    if (!mounted) return;
-    if (err != null) {
-      showErrorToast(context, err);
-      return;
-    }
-    showSuccessToast(context, 'Đã xác nhận thanh toán cho hóa đơn ${item.code}');
+  Future<void> _showTransfers(AppDataRepository repo) async {
+    final future = repo.bankTransfers();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('100 giao dịch SePay gần nhất'),
+        content: SizedBox(
+          width: 520,
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: future,
+            builder: (_, snapshot) {
+              if (snapshot.hasError) return const Text('Không tải được giao dịch. Hãy kiểm tra kết nối.');
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              final rows = snapshot.data!;
+              if (rows.isEmpty) return const Text('Chưa có chuyển khoản nào.');
+              return ListView.builder(
+                shrinkWrap: true,
+                itemCount: rows.length,
+                itemBuilder: (_, index) {
+                  final r = rows[index];
+                  final invoice = repo.invoices.where((i) => i.id == r['invoice_id']).firstOrNull;
+                  final reason = switch (r['outcome']) {
+                    'CONFIRMED' => 'Đã ghi nhận',
+                    'CLOSED' => 'Hóa đơn đã đóng',
+                    'AMOUNT_MISMATCH' => 'Sai số tiền',
+                    _ => 'Không khớp mã',
+                  };
+                  return ListTile(
+                    leading: Icon(
+                      r['outcome'] == 'CONFIRMED' ? Icons.check_circle_outline : Icons.warning_amber,
+                    ),
+                    title: Text(
+                      '${invoice?.code ?? 'Chưa khớp'} · ${AppFormatters.currency(num.tryParse('${r['amount']}'))}',
+                    ),
+                    subtitle: SelectableText('$reason · GD #${r['event_id']} · ${r['reference']}'),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng'))],
+      ),
+    );
   }
 
   Future<void> _cancelInvoice(InvoiceItem item) async {
@@ -399,22 +419,6 @@ class _BillingPageState extends State<BillingPage> {
     showSuccessToast(context, 'Đã hủy hóa đơn ${item.code}');
   }
 
-  Future<void> _confirmDelete(InvoiceItem item) async {
-    final confirmed = await ConfirmDialog.show(
-      context,
-      title: 'Xóa hóa đơn',
-      message: 'Bạn có chắc chắn muốn xóa hóa đơn "${item.code}" của khách ${item.tenantName}?',
-    );
-    if (!confirmed || !mounted) return;
-    final err = await context.read<AppDataRepository>().deleteInvoice(item.id);
-    if (!mounted) return;
-    if (err != null) {
-      showErrorToast(context, err);
-      return;
-    }
-    showSuccessToast(context, 'Đã xóa hóa đơn "${item.code}"');
-  }
-
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppDataRepository>();
@@ -423,7 +427,8 @@ class _BillingPageState extends State<BillingPage> {
     final filtered = repo.invoices.where((i) {
       final matchesMonth = _monthFilter == 'ALL' || i.billingMonth == _monthFilter;
       final matchesStatus = _statusFilter == 'ALL' || i.status == _statusFilter;
-      final matchesQuery = query.isEmpty ||
+      final matchesQuery =
+          query.isEmpty ||
           i.code.toLowerCase().contains(query) ||
           i.tenantName.toLowerCase().contains(query) ||
           i.roomName.toLowerCase().contains(query);
@@ -459,12 +464,14 @@ class _BillingPageState extends State<BillingPage> {
           title: 'Hóa đơn',
           subtitle: 'Quản lý hóa đơn tiền thuê phòng, điện, nước và theo dõi công nợ hàng tháng.',
           actions: [
-            // Lập hóa đơn đang tạm khóa ở backend (Sprint hiện tại) -> ẩn nút, giữ source.
+            TextButton.icon(
+              icon: const Icon(Icons.account_balance_outlined),
+              label: const Text('Đối soát'),
+              onPressed: () => _showTransfers(repo),
+            ),
+            IconButton(tooltip: 'Làm mới', icon: const Icon(Icons.refresh), onPressed: repo.syncWithBackend),
             if (SprintFeatures.invoiceWrite)
-              AppButton(
-                label: '+ Lập hóa đơn',
-                onPressed: () => _openInvoiceForm(),
-              ),
+              AppButton(label: '+ Lập hóa đơn', onPressed: () => _openInvoiceForm()),
           ],
         ),
 
@@ -541,11 +548,11 @@ class _BillingPageState extends State<BillingPage> {
                   actionLabel: hasFilter ? 'Đặt lại bộ lọc' : null,
                   onAction: hasFilter
                       ? () => setState(() {
-                            _searchCtrl.clear();
-                            _monthFilter = 'ALL';
-                            _statusFilter = 'ALL';
-                            _page = 1;
-                          })
+                          _searchCtrl.clear();
+                          _monthFilter = 'ALL';
+                          _statusFilter = 'ALL';
+                          _page = 1;
+                        })
                       : null,
                 ),
           builder: (_) => AppSurfaceCard(
@@ -555,29 +562,19 @@ class _BillingPageState extends State<BillingPage> {
                 AppTable<InvoiceItem>(
                   items: paged,
                   columns: [
-                    AppTableColumn(
-                      label: 'MÃ HÓA ĐƠN',
-                      width: 145,
-                      cellBuilder: (i) => CodeBadge(i.code),
-                    ),
+                    AppTableColumn(label: 'MÃ HÓA ĐƠN', width: 145, cellBuilder: (i) => CodeBadge(i.code)),
                     AppTableColumn(
                       label: 'NGƯỜI THUÊ',
-                      flex: 2,
                       cellBuilder: (i) => Text(i.tenantName, style: AppTypography.bodySemiBold),
                     ),
                     AppTableColumn(
                       label: 'PHÒNG',
-                      flex: 2,
                       cellBuilder: (i) => Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(i.roomName, style: AppTypography.bodyMedium),
-                          Text(
-                            i.propertyName,
-                            style: AppTypography.caption,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          Text(i.propertyName, style: AppTypography.caption, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
@@ -587,12 +584,10 @@ class _BillingPageState extends State<BillingPage> {
                       cellBuilder: (i) => Text(i.billingMonth, style: AppTypography.bodyMedium),
                     ),
                     AppTableColumn(
-                      label: 'TỔNG TIỀN',
+                      label: 'SỐ TIỀN',
                       width: 145,
-                      cellBuilder: (i) => Text(
-                        AppFormatters.currency(i.totalAmount),
-                        style: AppTypography.bodySemiBold,
-                      ),
+                      cellBuilder: (i) =>
+                          Text(AppFormatters.currency(i.displayAmount), style: AppTypography.bodySemiBold),
                     ),
                     AppTableColumn(
                       label: 'HẠN THANH TOÁN',
@@ -604,53 +599,27 @@ class _BillingPageState extends State<BillingPage> {
                       width: 150,
                       cellBuilder: (i) => StatusBadge.fromInvoiceStatus(i.status),
                     ),
-                    if (SprintFeatures.invoiceWrite)
                     AppTableColumn(
                       label: 'THAO TÁC',
-                      width: 170,
+                      width: 144,
                       alignment: Alignment.centerRight,
                       cellBuilder: (i) => Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (i.status == 'UNPAID' || i.status == 'OVERDUE')
-                            IconButton(
-                              tooltip: 'Xác nhận đã thu tiền',
-                              icon: const Icon(
-                                Icons.check_circle_outline_rounded,
-                                size: 19,
-                                color: AppColors.success,
+                          InvoiceAction(invoice: i),
+                          if (i.outstanding && i.depositCredit == 0) ...[
+                            if (!i.hasPaymentRef)
+                              IconButton(
+                                tooltip: 'Chỉnh sửa',
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                onPressed: () => _openInvoiceForm(i),
                               ),
-                              onPressed: () => _markPaid(i),
-                            ),
-                          if (i.status != 'PAID' && i.status != 'CANCELLED')
                             IconButton(
                               tooltip: 'Hủy hóa đơn',
-                              icon: const Icon(
-                                Icons.block_rounded,
-                                size: 18,
-                                color: AppColors.warningText,
-                              ),
+                              icon: const Icon(Icons.block_rounded, size: 18),
                               onPressed: () => _cancelInvoice(i),
                             ),
-                          if (i.status != 'PAID' && i.status != 'CANCELLED')
-                            IconButton(
-                              tooltip: 'Chỉnh sửa',
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 18,
-                                color: AppColors.textSecondary,
-                              ),
-                              onPressed: () => _openInvoiceForm(i),
-                            ),
-                          IconButton(
-                            tooltip: 'Xóa',
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                              color: AppColors.error,
-                            ),
-                            onPressed: () => _confirmDelete(i),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -670,4 +639,3 @@ class _BillingPageState extends State<BillingPage> {
     );
   }
 }
-

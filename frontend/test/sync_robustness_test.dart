@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:nhatro_frontend/providers/auth_provider.dart';
+import 'package:nhatro_frontend/shared/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/models/app_models.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
@@ -148,6 +148,18 @@ void main() {
     repo.resetAfterLogout();
     await _loginAs('B');
   }
+
+  test('Chuyển trang không chờ health và không gọi trùng khi health đang chạy', () async {
+    final health = gw.hold('', '/api/system/health/');
+    try {
+      await repo.loadPage({DataSection.rooms}).timeout(const Duration(seconds: 2));
+      await repo.loadPage({DataSection.tenants}).timeout(const Duration(seconds: 2));
+      expect(repo.sectionState(DataSection.tenants).isLoaded, isTrue);
+      expect(gw.calls.where((call) => call.startsWith('GET /api/system/health/')), hasLength(1));
+    } finally {
+      health.complete();
+    }
+  });
 
   test('Trang Nhà trọ hiển thị dữ liệu trước khi health probe hoàn tất', () async {
     final health = gw.hold('', '/api/system/health/');

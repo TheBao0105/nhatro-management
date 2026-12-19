@@ -94,10 +94,16 @@ class ApiClient {
 
   // ------------------------------------------------------------------ AUTH
   /// POST /api/auth/login/ -> lưu access/refresh + thông tin user, trả về user.
-  static Future<Map<String, dynamic>> login(String username, String password) async {
+  static Future<Map<String, dynamic>> login(String username, String password) =>
+      _startSession(ApiConstants.login, {'username': username, 'password': password});
+
+  static Future<Map<String, dynamic>> loginDemo(String username) =>
+      _startSession(ApiConstants.testUsers, {'username': username});
+
+  static Future<Map<String, dynamic>> _startSession(String url, Map<String, String> credentials) async {
     final data = await post(
-      ApiConstants.login,
-      {'username': username, 'password': password},
+      url,
+      credentials,
       requireAuth: false,
       retryOnUnauthorized: false,
     );

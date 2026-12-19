@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/widgets/state_views.dart';
-import '../../../../models/system_health_model.dart';
+import '../../../../shared/models/system_health_model.dart';
 import 'soa_architecture_card.dart';
 
 /// Hộp thoại "thông tin kết nối & API endpoint" của 1 service (mở từ thẻ Kiến trúc SOA).

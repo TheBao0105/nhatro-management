@@ -10,9 +10,9 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../widgets/portal_widgets.dart';
+import '../../billing/presentation/payment_dialog.dart';
 
-/// TENANT — Hóa đơn của tôi (chỉ xem). Billing Service lọc theo hồ sơ người thuê của tài khoản.
+/// TENANT — Hóa đơn của tôi và chuyển khoản VietQR. Billing Service lọc theo hồ sơ người thuê của tài khoản.
 class MyBillsPage extends StatelessWidget {
   const MyBillsPage({super.key});
 
@@ -20,17 +20,18 @@ class MyBillsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = context.watch<AppDataRepository>();
     final unpaid = repo.invoices.where((i) => i.status == 'UNPAID' || i.status == 'OVERDUE').toList();
-    final unpaidTotal = unpaid.fold<double>(0, (sum, i) => sum + i.totalAmount);
+    final unpaidTotal = unpaid.fold<double>(0, (sum, i) => sum + i.amountDue);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PageHeader(
           title: 'Hóa đơn của tôi',
+          actions: [IconButton(tooltip: 'Làm mới', onPressed: repo.syncWithBackend, icon: const Icon(Icons.refresh))],
           subtitle: repo.invoices.isEmpty
               ? 'Hóa đơn tiền phòng, điện, nước của bạn.'
               : '${unpaid.length} hóa đơn cần thanh toán · Tổng ${AppFormatters.currency(unpaidTotal)}',
         ),
-        const ReadOnlyNote('Trang chỉ xem. Thanh toán được chủ trọ xác nhận trên hệ thống.'),
+
         SectionListGate(
           state: repo.sectionState(DataSection.invoices),
           isSyncing: repo.isSyncing,
@@ -51,6 +52,7 @@ class MyBillsPage extends StatelessWidget {
             child: AppTable<InvoiceItem>(
               items: repo.invoices,
               columns: [
+                AppTableColumn(label: 'CHI TIẾT', width: 95, cellBuilder: (i) => InvoiceAction(invoice: i)),
                 AppTableColumn(label: 'MÃ HÓA ĐƠN', width: 140, cellBuilder: (i) => CodeBadge(i.code)),
                 AppTableColumn(
                   label: 'KỲ THU',
@@ -67,10 +69,10 @@ class MyBillsPage extends StatelessWidget {
                   ),
                 ),
                 AppTableColumn(
-                  label: 'TỔNG TIỀN',
+                  label: 'SỐ TIỀN',
                   width: 150,
                   cellBuilder: (i) => Text(
-                    AppFormatters.currency(i.totalAmount),
+                    AppFormatters.currency(i.displayAmount),
                     style: AppTypography.bodyBold.copyWith(color: AppColors.secondary),
                   ),
                 ),

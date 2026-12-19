@@ -8,7 +8,7 @@ import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../widgets/portal_widgets.dart';
+import '../../../core/widgets/read_only_fields.dart';
 
 /// TENANT — Hồ sơ cho thuê (chỉ xem): hồ sơ người thuê (Tenant Service,
 /// chỉ hồ sơ gắn với user_id của chính tài khoản này).

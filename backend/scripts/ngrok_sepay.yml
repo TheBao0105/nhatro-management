@@ -1,0 +1,33 @@
+# SePay demo only. Reject unrelated traffic before it reaches the Django gateway.
+on_http_request:
+  - expressions:
+      - >-
+        req.url.scheme != 'https' || req.method != 'POST' ||
+        req.url.query != '' || req.content_type != 'application/json' ||
+        (req.url.path != '/api/billing/sepay/11/' && req.url.path != '/api/billing/sepay/15/')
+    actions:
+      - type: custom-response
+        config:
+          status_code: 404
+          body: 'Webhook only'
+  - actions:
+      - type: add-headers
+        config:
+          headers:
+            host: localhost
+# Do not disclose Django development error pages to the caller.
+on_http_response:
+  - expressions:
+      - "res.status_code >= 500"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 502
+          body: '{"success":false}'
+  - expressions:
+      - "res.status_code == 400"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 400
+          body: '{"success":false}'

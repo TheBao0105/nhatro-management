@@ -10,7 +10,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../widgets/portal_widgets.dart';
+import '../../../core/widgets/read_only_fields.dart';
 
 /// TENANT — Hợp đồng của tôi (chỉ xem). Contract Service lọc theo hồ sơ người thuê của tài khoản.
 class MyContractsPage extends StatelessWidget {

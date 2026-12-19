@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../core/auth/role_access.dart';
+import '../../../shared/services/app_data_repository.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -9,7 +11,8 @@ import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
+import 'edit_profile_dialog.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -101,76 +104,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _openProfileDialog(AuthProvider auth) {
-    final user = auth.user ?? const <String, dynamic>{};
-    final formKey = GlobalKey<FormState>();
-    final firstCtrl = TextEditingController(text: '${user['first_name'] ?? ''}');
-    final lastCtrl = TextEditingController(text: '${user['last_name'] ?? ''}');
-    final emailCtrl = TextEditingController(text: '${user['email'] ?? ''}');
-    final phoneCtrl = TextEditingController(text: '${user['phone_number'] ?? ''}');
-    final addressCtrl = TextEditingController(text: '${user['address'] ?? ''}');
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cập nhật hồ sơ cá nhân', style: AppTypography.sectionTitle),
-        content: SizedBox(
-          width: 480,
-          child: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: AppTextField(label: 'Họ', controller: lastCtrl)),
-                      const SizedBox(width: 12),
-                      Expanded(child: AppTextField(label: 'Tên', controller: firstCtrl)),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  AppTextField(label: 'Email', controller: emailCtrl),
-                  const SizedBox(height: 12),
-                  AppTextField(label: 'Số điện thoại', controller: phoneCtrl),
-                  const SizedBox(height: 12),
-                  AppTextField(label: 'Địa chỉ', controller: addressCtrl),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          AppButton(
-            label: 'Hủy',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => Navigator.pop(ctx),
-          ),
-          AppButton(
-            label: 'Lưu hồ sơ',
-            onPressed: () async {
-              if (!(formKey.currentState?.validate() ?? false)) return;
-              final err = await auth.updateProfile({
-                'first_name': firstCtrl.text.trim(),
-                'last_name': lastCtrl.text.trim(),
-                'email': emailCtrl.text.trim(),
-                'phone_number': phoneCtrl.text.trim(),
-                'address': addressCtrl.text.trim(),
-              });
-              if (!ctx.mounted || !mounted) return;
-              if (err != null) {
-                showErrorToast(context, err);
-                return;
-              }
-              Navigator.pop(ctx);
-              showSuccessToast(context, 'Đã cập nhật thông tin tài khoản.');
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   void dispose() {
     _elecCtrl.dispose();
@@ -212,7 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   label: 'Sửa hồ sơ',
                   compact: true,
                   variant: AppButtonVariant.outlined,
-                  onPressed: () => _openProfileDialog(auth),
+                  onPressed: () => showEditProfileDialog(context, auth),
                 ),
                 AppButton(
                   label: 'Đăng xuất',
@@ -267,6 +200,11 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           }),
         ),
+
+        if (auth.role == RoleAccess.landlord) ...[
+          const SizedBox(height: AppSpacing.xxl),
+          _SePaySettings(key: ValueKey(user['id'])),
+        ],
 
         // Đơn giá dịch vụ: cấu hình của chủ trọ -> chỉ hiện với vai trò quản lý.
         if (auth.isManager) ...[
@@ -340,4 +278,65 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
+}
+
+class _SePaySettings extends StatefulWidget {
+  const _SePaySettings({super.key});
+
+  @override
+  State<_SePaySettings> createState() => _SePaySettingsState();
+}
+
+class _SePaySettingsState extends State<_SePaySettings> {
+  Future<Map<String, dynamic>>? _config;
+
+  @override
+  Widget build(BuildContext context) => AppSurfaceCard(
+    child: FutureBuilder<Map<String, dynamic>>(
+      future: _config,
+      builder: (context, snapshot) {
+        final loading = snapshot.connectionState == ConnectionState.waiting;
+        final data = snapshot.data;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Nhận tiền qua SePay', style: AppTypography.sectionTitle),
+            const SizedBox(height: AppSpacing.sm),
+            if (loading)
+              const LinearProgressIndicator()
+            else if (snapshot.hasError)
+              const Text('Không đọc được cấu hình. Kiểm tra kết nối với Billing và thử lại.')
+            else if (data == null)
+              const Text('Mỗi chủ trọ nhận tiền vào tài khoản riêng. Kiểm tra để xem ID chủ trọ, '
+                  'hướng dẫn cấu hình và đường dẫn webhook của bạn.')
+            else ...[
+              Text("ID chủ trọ: ${data['landlord_id']}"),
+              if (data['configured'] == true)
+                Text("Đã cấu hình ${data['bank']} ••••${data['account_suffix']}. "
+                    "Kiểm tra nhật ký SePay để xác nhận webhook hoạt động.")
+              else ...[
+                const Text('Chưa có cấu hình hợp lệ. Tạo webhook tiền vào cho đúng tài khoản ngân hàng '
+                    'của bạn, sau đó nhờ người quản lý máy chủ chạy lệnh sau tại thư mục gốc.'),
+                SelectableText(r'.\backend\venv\Scripts\python.exe backend\manage.py configure_sepay '
+                    "${data['landlord_id']} --settings=config.service_settings.billing"),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              const Text('Webhook tiền vào · HMAC-SHA256 · Ghép đường dẫn sau với tên miền HTTPS của Gateway'),
+              SelectableText("${data['webhook_path']}"),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: snapshot.hasError ? 'Thử lại' : 'Kiểm tra cấu hình',
+              compact: true,
+              variant: AppButtonVariant.outlined,
+              onPressed: loading ? null : () {
+                final request = context.read<AppDataRepository>().sepayConfig();
+                setState(() => _config = request);
+              },
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

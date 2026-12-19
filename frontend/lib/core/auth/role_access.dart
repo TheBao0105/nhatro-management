@@ -68,9 +68,6 @@ class RoleAccess {
   static bool isManager(String? role) => managerRoles.contains(role);
   static bool isAdmin(String? role) => role == admin;
 
-  /// Vai trò chính thức dùng để hiển thị menu (STAFF / không xác định -> TENANT).
-  static String effectiveRole(String? role) => isManager(role) ? role! : 'TENANT';
-
   static bool _matches(String path, String route) =>
       route == home ? path == home : (path == route || path.startsWith('$route/'));
 
@@ -103,43 +100,43 @@ class RoleAccess {
   /// Trang chính sau đăng nhập: Dashboard theo vai trò.
   static String homeFor(String? role) => home;
 
-  /// Menu chính (không gồm Cài đặt — Cài đặt luôn nằm cuối sidebar).
+  /// Menu chính theo vai trò, phía trên nhóm cài đặt và hồ sơ.
   static List<RoleMenuItem> menuFor(String? role) {
-    if (isAdmin(role)) {
-      return const [
-        RoleMenuItem('Dashboard', home, Icons.bar_chart_rounded),
-        RoleMenuItem('Tài khoản', accounts, Icons.manage_accounts_outlined),
-        ..._managerData,
-        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
-        RoleMenuItem('Quản trị hệ thống', system, Icons.hub_outlined),
-      ];
-    }
-    if (isManager(role)) {
-      return const [
-        RoleMenuItem('Dashboard', home, Icons.bar_chart_rounded),
-        ..._managerData,
-        RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
-      ];
-    }
+    if (isAdmin(role)) return _adminMenu;
+    if (isManager(role)) return _landlordMenu;
     return const [
       RoleMenuItem('Dashboard cá nhân', home, Icons.dashboard_outlined),
       RoleMenuItem('Phòng đang thuê', myRoom, Icons.door_front_door_outlined),
       RoleMenuItem('Hồ sơ thuê trọ', myProfile, Icons.badge_outlined),
       RoleMenuItem('Hợp đồng của tôi', myContracts, Icons.description_outlined),
       RoleMenuItem('Hóa đơn của tôi', myBills, Icons.payments_outlined),
-      RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded),
+      _notificationsItem,
     ];
   }
 
-  static const _managerData = [
+  static const _dashboardItem = RoleMenuItem('Dashboard', home, Icons.bar_chart_rounded);
+  static const _notificationsItem = RoleMenuItem('Thông báo', notifications, Icons.notifications_none_rounded);
+  static const _managementItems = [
     RoleMenuItem('Nhà trọ', properties, Icons.apartment_rounded),
     RoleMenuItem('Phòng', rooms, Icons.door_front_door_outlined),
     RoleMenuItem('Khách thuê', tenants, Icons.people_outline_rounded),
     RoleMenuItem('Hợp đồng', contracts, Icons.description_outlined),
     RoleMenuItem('Hóa đơn', bills, Icons.payments_outlined),
+    _notificationsItem,
   ];
 
-  static const settingsItem = RoleMenuItem('Cài đặt', settings, Icons.settings_outlined);
+  static const _landlordMenu = [_dashboardItem, ..._managementItems];
+  static const _adminMenu = [
+    _dashboardItem,
+    RoleMenuItem('Tài khoản', accounts, Icons.manage_accounts_outlined),
+    ..._managementItems,
+    RoleMenuItem('Quản trị hệ thống', system, Icons.hub_outlined),
+  ];
+
+  static const accountMenu = [
+    RoleMenuItem('Cài đặt', settings, Icons.settings_outlined),
+    RoleMenuItem('Hồ sơ cá nhân', myPersonalProfile, Icons.account_circle_outlined),
+  ];
 
   /// Tiêu đề trang cho thanh trên cùng.
   static String titleFor(String path) {

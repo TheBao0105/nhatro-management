@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/auth/role_access.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 
 /// Hiển thị khi người dùng mở (vd. gõ thẳng URL) một trang vai trò của họ không được dùng.
 class ForbiddenPage extends StatelessWidget {

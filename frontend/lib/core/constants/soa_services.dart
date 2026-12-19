@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../models/system_health_model.dart';
+import '../../shared/models/system_health_model.dart';
 import '../auth/role_access.dart';
 import '../navigation/service_port_navigation.dart';
 import 'api_constants.dart';

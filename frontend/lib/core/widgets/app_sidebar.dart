@@ -6,23 +6,7 @@ import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 import '../constants/soa_services.dart';
 import '../theme/app_typography.dart';
-import '../../models/system_health_model.dart';
-
-class SidebarNavItem {
-  final String label;
-  final String route;
-  final IconData icon;
-  final int? port;
-  final int? badgeCount;
-
-  const SidebarNavItem({
-    required this.label,
-    required this.route,
-    required this.icon,
-    this.port,
-    this.badgeCount,
-  });
-}
+import '../../shared/models/system_health_model.dart';
 
 class AppSidebar extends StatelessWidget {
   final String currentLocation;
@@ -63,21 +47,22 @@ class AppSidebar extends StatelessWidget {
     );
   }
 
-  /// Menu theo vai trò ([RoleAccess.menuFor]). Bảo trì không có trong menu ở Sprint hiện tại.
-  List<SidebarNavItem> get _mainItems => [
-        for (final m in RoleAccess.menuFor(role))
-          SidebarNavItem(
-            label: m.label,
-            route: m.route,
-            icon: m.icon,
-            port: _servicePort(m.route),
-            badgeCount: m.route == RoleAccess.notifications && unreadNotifications > 0
-                ? unreadNotifications
-                : null,
-          ),
-      ];
-
-  int? _servicePort(String route) => SoaServices.forRoute(route)?.portFor(health);
+  Widget _menuTile(BuildContext context, RoleMenuItem item) {
+    return _SidebarTile(
+      item: item,
+      active: _isActive(item.route),
+      port: SoaServices.forRoute(item.route)?.portFor(health),
+      badgeCount: item.route == RoleAccess.notifications && unreadNotifications > 0
+          ? unreadNotifications
+          : null,
+      onTap: () {
+        if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+          Navigator.of(context).pop();
+        }
+        context.go(item.route);
+      },
+    );
+  }
 
   bool _isActive(String route) {
     if (route == RoleAccess.home) return currentLocation == RoleAccess.home;
@@ -152,17 +137,7 @@ class AppSidebar extends StatelessWidget {
                 vertical: AppSpacing.lg,
               ),
               children: [
-                for (final item in _mainItems)
-                  _SidebarTile(
-                    item: item,
-                    active: _isActive(item.route),
-                    onTap: () {
-                      if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
-                        Navigator.of(context).pop();
-                      }
-                      context.go(item.route);
-                    },
-                  ),
+                for (final item in RoleAccess.menuFor(role)) _menuTile(context, item),
                 const Padding(
                   padding: EdgeInsets.symmetric(
                     vertical: AppSpacing.md,
@@ -170,36 +145,7 @@ class AppSidebar extends StatelessWidget {
                   ),
                   child: Divider(color: AppColors.border, height: 1),
                 ),
-                _SidebarTile(
-                  item: SidebarNavItem(
-                    label: RoleAccess.settingsItem.label,
-                    route: RoleAccess.settingsItem.route,
-                    icon: RoleAccess.settingsItem.icon,
-                    port: _servicePort(RoleAccess.settingsItem.route),
-                  ),
-                  active: _isActive('/settings'),
-                  onTap: () {
-                    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
-                      Navigator.of(context).pop();
-                    }
-                    context.go('/settings');
-                  },
-                ),
-                _SidebarTile(
-                  item: SidebarNavItem(
-                    label: 'Hồ sơ cá nhân',
-                    route: RoleAccess.myPersonalProfile,
-                    icon: Icons.account_circle_outlined,
-                    port: _servicePort(RoleAccess.myPersonalProfile),
-                  ),
-                  active: _isActive(RoleAccess.myPersonalProfile),
-                  onTap: () {
-                    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
-                      Navigator.of(context).pop();
-                    }
-                    context.go(RoleAccess.myPersonalProfile);
-                  },
-                ),
+                for (final item in RoleAccess.accountMenu) _menuTile(context, item),
               ],
             ),
           ),
@@ -251,12 +197,16 @@ class AppSidebar extends StatelessWidget {
 }
 
 class _SidebarTile extends StatefulWidget {
-  final SidebarNavItem item;
+  final RoleMenuItem item;
+  final int? port;
+  final int? badgeCount;
   final bool active;
   final VoidCallback onTap;
 
   const _SidebarTile({
     required this.item,
+    required this.port,
+    required this.badgeCount,
     required this.active,
     required this.onTap,
   });
@@ -310,7 +260,7 @@ class _SidebarTileState extends State<_SidebarTile> {
                     ),
                   ),
                 ),
-                if (widget.item.badgeCount != null)
+                if (widget.badgeCount != null)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
@@ -318,17 +268,17 @@ class _SidebarTileState extends State<_SidebarTile> {
                       borderRadius: BorderRadius.circular(AppSpacing.pillRadius),
                     ),
                     child: Text(
-                      '${widget.item.badgeCount}',
+                      '${widget.badgeCount}',
                       style: AppTypography.captionSm.copyWith(
                         color: AppColors.surface,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                if (widget.item.port != null) ...[
-                  if (widget.item.badgeCount != null) const SizedBox(width: AppSpacing.xs),
+                if (widget.port != null) ...[
+                  if (widget.badgeCount != null) const SizedBox(width: AppSpacing.xs),
                   Text(
-                    ':${widget.item.port}',
+                    ':${widget.port}',
                     style: AppTypography.captionSm.copyWith(
                       fontFamily: 'monospace',
                       color: widget.active ? AppColors.primary : AppColors.textMuted,

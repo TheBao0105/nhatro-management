@@ -12,12 +12,14 @@ from django.db.models import Q
 from django.http import Http404
 
 from common import service_client
+from .dev_login import DEMO_ROLES, PAYMENT_ROLES, allowed_account, configured, local_request, payment_login_enabled
 from .models import UserRole
 from .serializers import (
     UserSerializer,
     ProfileSerializer,
     RegisterSerializer,
     CustomTokenObtainPairSerializer,
+    DemoLoginSerializer,
     CustomTokenRefreshSerializer,
     ChangePasswordSerializer,
     LogoutSerializer,
@@ -163,23 +165,29 @@ class UserViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class TestAccountsView(generics.GenericAPIView):
-    """
-    DEV ONLY: danh sách tài khoản mẫu (do seed_data.py tạo) để đăng nhập nhanh khi phát triển.
-    - Chỉ bật khi DEBUG=True (hoặc EXPOSE_TEST_ACCOUNTS=True); production trả 404.
-    - Không bao giờ công bố tài khoản ADMIN.
-    """
-    permission_classes = [permissions.AllowAny]
-    authentication_classes = []
+class TestAccountsView(TokenObtainPairView):
+    """Đăng nhập nhanh trên máy Dev. Chỉ cung cấp tên và vai trò cho Flutter."""
+    serializer_class = DemoLoginSerializer
+
+    def initial(self, request, *args, **kwargs):
+        if not getattr(settings, 'EXPOSE_TEST_ACCOUNTS', False) or not local_request(request):
+            raise Http404
+        super().initial(request, *args, **kwargs)
 
     def get(self, request):
-        if not getattr(settings, 'EXPOSE_TEST_ACCOUNTS', settings.DEBUG):
+        roles = DEMO_ROLES | PAYMENT_ROLES if payment_login_enabled(request) else DEMO_ROLES
+        users = User.objects.filter(username__in=roles, is_active=True).order_by('username')
+        accounts = [
+            {'username': user.username, 'role': user.role, 'name': user.full_name,
+             **({'id': user.pk, 'requires_confirmation': True} if user.username in PAYMENT_ROLES else {})}
+            for user in users if allowed_account(user, roles) and configured(user.username)
+        ]
+        return Response({'test_accounts': accounts}, headers={'Cache-Control': 'no-store'})
+
+    def post(self, request, *args, **kwargs):
+        if not settings.DEBUG:
             raise Http404
-        return Response({
-            'message': 'Tài khoản mẫu cho môi trường phát triển (seed_data.py). Không dùng ở production.',
-            'test_accounts': [
-                {'username': 'chutro1', 'password': 'chutropassword123', 'role': 'LANDLORD', 'name': 'Chủ trọ Nguyễn Văn An'},
-                {'username': 'khach1', 'password': 'khachpassword123', 'role': 'TENANT', 'name': 'Khách thuê Trần Thị Mai'},
-            ]
-        })
+        response = super().post(request, *args, **kwargs)
+        response['Cache-Control'] = 'no-store'
+        return response
 

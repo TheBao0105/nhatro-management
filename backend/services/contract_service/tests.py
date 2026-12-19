@@ -31,12 +31,22 @@ class ContractAPITestBase(TestCase):
             return_value=tenant_link(5, 50, room_id=None, landlord_id=10)).start()
         self.debt = mock.patch(
             'services.contract_service.integrations.outstanding_debt', return_value=Decimal('0')).start()
+        # Xem trước và quyết toán phải dùng cùng số dư giả lập, kể cả khi Billing đang chạy.
+        self.enterContext(mock.patch('services.contract_service.billing.command', side_effect=self.billing_command))
+        self.enterContext(mock.patch('requests.Session.request', side_effect=AssertionError(
+            'ContractAPITestBase không được gọi HTTP ra ngoài.')))
         # Đồng bộ sang Property / Tenant: mặc định giả lập thành công, test riêng kiểm tra chi tiết.
         self.sync = mock.patch(
             'services.contract_service.integrations.sync_occupancy',
             return_value={'room': {'status': 'SYNCED', 'detail': ''},
                           'tenant': {'status': 'SYNCED', 'detail': ''}, 'ok': True}).start()
         self.addCleanup(mock.patch.stopall)
+
+    def billing_command(self, user, contract, action, **params):
+        if action == 'reserve':
+            return {'ok': True, 'balance': str(self.debt(user, contract.pk))}
+        self.assertIn(action, ('release', 'finish'))
+        return {'ok': True}
 
     def payload(self, **kw):
         data = {'room_id': 1, 'tenant_id': 5, 'start_date': str(self.today - timedelta(days=40)),

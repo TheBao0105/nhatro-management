@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from common.auth import IsManagerRole, get_user_id, is_admin, is_landlord
 from common.service_client import own_tenant_ids
 from common.sprint import SprintFeatureLock
-from . import integrations, rules
+from . import billing, integrations, rules
 from .integrations import Conflict
 from .models import (Contract, ContractEvent, ContractEventType, ContractStatus, ContractTerm, DepositEntry,
                      DepositEntryType, OCCUPYING_STATUSES)
@@ -166,7 +166,13 @@ class ContractViewSet(viewsets.ModelViewSet):
         """Đồng bộ phòng / khách sang Property / Tenant SAU KHI giao dịch đã commit (không giữ khóa khi chờ mạng)."""
         other_running = Contract.objects.filter(
             tenant_id=contract.tenant_id, status__in=OCCUPYING_STATUSES).exclude(pk=contract.pk).exists()
-        return integrations.sync_occupancy(self.request.user, contract, occupy, other_running)
+        room_reused = not occupy and Contract.objects.filter(
+            room_id=contract.room_id, status__in=OCCUPYING_STATUSES).exclude(pk=contract.pk).exists()
+        result = integrations.sync_occupancy(self.request.user, contract, occupy, other_running, room_reused)
+        if not occupy:
+            result['billing'] = billing.finish(self.request.user, contract)
+            result['ok'] = result['ok'] and result['billing']['status'] != 'FAILED'
+        return result
 
     @staticmethod
     def _ensure_room_free(room_id, exclude_pk=None):
@@ -404,6 +410,8 @@ class ContractViewSet(viewsets.ModelViewSet):
         if plan['extra_due'] > 0 and not params.get('end_with_debt'):
             return False
         today = timezone.localdate()
+        if plan['billing_debt'] > 0 and plan['offset'] != plan['offset'].to_integral_value():
+            raise ValidationError('Cần cấn trừ theo số nguyên VNĐ để thanh toán hóa đơn qua ngân hàng.')
         if plan['offset'] > 0:
             DepositEntry.objects.create(
                 contract=contract, entry_type=DepositEntryType.OFFSET, amount=plan['offset'], entry_date=today,
@@ -467,10 +475,8 @@ class ContractViewSet(viewsets.ModelViewSet):
                 'billable_days': billable_days, 'period_start': period_start, 'departure_date': departure,
             }, status=status.HTTP_409_CONFLICT)
 
-        billing_debt = integrations.outstanding_debt(request.user, contract.pk) if data['settle'] else None
         settlement = None
-        with transaction.atomic():
-            contract = self._lock(contract)
+        with billing.reserve(request.user, contract, data['settle']) as (contract, billing_debt):
             if contract.status not in Contract.ACTIVE_STATUSES:
                 raise Conflict('Hợp đồng vừa được thay đổi trạng thái, vui lòng tải lại.')
             reason = (data.get('reason') or '').strip()
@@ -518,9 +524,7 @@ class ContractViewSet(viewsets.ModelViewSet):
         data = self._input(SettleSerializer)
         if contract.status != ContractStatus.TERMINATING:
             raise Conflict('Chỉ quyết toán được hợp đồng đang ở trạng thái TERMINATING (đã ghi nhận ngày rời).')
-        billing_debt = integrations.outstanding_debt(request.user, contract.pk)
-        with transaction.atomic():
-            contract = self._lock(contract)
+        with billing.reserve(request.user, contract) as (contract, billing_debt):
             if contract.status != ContractStatus.TERMINATING:
                 raise Conflict('Hợp đồng vừa được thay đổi trạng thái, vui lòng tải lại.')
             plan = self._settlement_plan(contract, billing_debt, data)

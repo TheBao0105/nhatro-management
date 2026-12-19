@@ -1,4 +1,5 @@
 from pathlib import Path
+from secrets import token_hex
 from urllib.parse import urlsplit
 
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect
@@ -12,10 +13,13 @@ from .network import GATEWAY_PORT, SERVICE_PORTS, SOA_WEB_ENABLED
 
 
 WEB_BUILD = Path(__file__).resolve().parents[2] / 'frontend' / 'build' / 'web'
+# The local launcher builds before starting the gateway. Never reuse bundle URLs
+# across gateway restarts, even if a build changes only fonts or renderer files.
+BUILD_PREFIX = f'_build/{token_hex(12)}/'
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROUTE_OWNERS = {
     '': 'gateway', 'dashboard': 'gateway', 'system': 'gateway', 'forbidden': 'gateway',
-    'accounts': 'identity', 'settings': 'identity', 'login': 'identity', 'register': 'identity',
+    'my-personal-profile': 'identity', 'accounts': 'identity', 'settings': 'identity', 'login': 'identity', 'register': 'identity',
     'properties': 'property', 'property': 'property', 'rooms': 'property',
     'my-room': 'property', 'maintenance': 'property',
     'tenants': 'tenant', 'tenant': 'tenant', 'my-profile': 'tenant',
@@ -80,22 +84,33 @@ def web_shell(request, route='', *, service):
 def flutter_app(request, name=''):
     if not SOA_WEB_ENABLED:
         raise Http404
+    versioned = name.startswith(BUILD_PREFIX)
+    if versioned:
+        name = name[len(BUILD_PREFIX):]
+        if not name or name == 'index.html' or '\\' in name or '..' in name.split('/'):
+            raise Http404
     asset = (WEB_BUILD / name).resolve()
     if not asset.is_relative_to(WEB_BUILD.resolve()):
         raise Http404
     if name and name != 'index.html' and asset.is_file():
-        content_type = 'application/wasm' if asset.suffix == '.wasm' else None
-        return static_file(request, asset, content_type)
+        content_type = {'.wasm': 'application/wasm', '.js': 'text/javascript'}.get(asset.suffix)
+        response = static_file(request, asset, content_type)
+        if versioned:
+            response['Cache-Control'] = 'public, max-age=31536000, immutable'
+        return response
+    if versioned:
+        raise Http404
     if name != 'index.html' and route_owner(name) is None:
         raise Http404
     index = WEB_BUILD / 'index.html'
     if not index.is_file():
         return HttpResponse('Chưa có bản build Flutter Web. Khởi động bằng run_all.py --web.', status=503)
     origins = web_origins(request)
-    config = json_script({'origins': origins, 'owners': ROUTE_OWNERS}, 'soa-frame-config')
-    html = index.read_text(encoding='utf-8').replace(
-        '</head>', f'{config}<script src="/_soa/frame.js"></script></head>', 1,
-    )
+    base = '/_app/' + BUILD_PREFIX
+    config = json_script({'origins': origins, 'owners': ROUTE_OWNERS, 'assetBase': base}, 'soa-frame-config')
+    html = index.read_text(encoding='utf-8').replace('src="flutter_bootstrap.js"', f'src="{base}flutter_bootstrap.js"')
+    preload = f'<link rel="preload" as="script" href="{base}main.dart.js">'
+    html = html.replace('</head>', f'{preload}{config}<script src="/_soa/frame.js"></script></head>', 1)
     response = HttpResponse(html)
     response['Content-Security-Policy'] = 'frame-ancestors ' + ' '.join(origins.values())
     response['Cache-Control'] = 'no-cache'
@@ -108,6 +123,7 @@ def static_file(request, asset, content_type):
     response = get_conditional_response(request, etag=etag, last_modified=int(stat.st_mtime))
     if response is None:
         response = FileResponse(asset.open('rb'), content_type=content_type)
+        response.block_size = 64 * 1024
     response['ETag'] = etag
     response['Last-Modified'] = http_date(stat.st_mtime)
     response['Cache-Control'] = 'no-cache'

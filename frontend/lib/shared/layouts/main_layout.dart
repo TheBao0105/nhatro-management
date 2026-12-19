@@ -9,8 +9,8 @@ import '../../core/utils/responsive.dart';
 import '../../core/widgets/app_sidebar.dart';
 import '../../core/widgets/app_top_bar.dart';
 import '../../core/widgets/state_views.dart';
-import '../../models/system_health_model.dart';
-import '../../providers/auth_provider.dart';
+import '../models/system_health_model.dart';
+import '../providers/auth_provider.dart';
 import '../services/app_data_repository.dart';
 
 class MainLayout extends StatelessWidget {

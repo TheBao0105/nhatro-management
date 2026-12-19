@@ -65,7 +65,7 @@ def outstanding_debt(user, contract_id):
     for invoice in invoices:
         if invoice.get('status') in UNPAID_INVOICE_STATUSES:
             try:
-                total += Decimal(str(invoice.get('total_amount') or 0))
+                total += Decimal(str(invoice.get('amount_due', invoice.get('total_amount'))))
             except ArithmeticError:
                 raise sc.DependencyUnavailable('Billing Service trả về số tiền hóa đơn không hợp lệ.')
     return total
@@ -123,14 +123,19 @@ def _sync_tenant(user, contract, occupy, other_running):
     return _result(FAILED, f'{name} từ chối cập nhật hồ sơ khách (HTTP {resp.status_code}).')
 
 
-def sync_occupancy(user, contract, occupy, other_running=False):
+def sync_occupancy(user, contract, occupy, other_running=False, room_reused=False):
     """
     Đồng bộ phòng (Property) và khách (Tenant) theo hợp đồng. Hợp đồng là nguồn sự thật và đã được lưu:
     lỗi ở đây KHÔNG làm hỏng thao tác chính mà được báo lại trong phản hồi (`sync`) để chủ trọ chạy lại
     bằng POST /contracts/{id}/sync/. Mỗi bước độc lập và idempotent.
     """
+    def room_step():
+        if room_reused:
+            return _result(SKIPPED, 'Phòng đang có hợp đồng khác, giữ nguyên trạng thái.')
+        return _sync_room(user, contract, occupy)
+
     out = {}
-    for key, step in (('room', lambda: _sync_room(user, contract, occupy)),
+    for key, step in (('room', room_step),
                       ('tenant', lambda: _sync_tenant(user, contract, occupy, other_running))):
         try:
             out[key] = step()
