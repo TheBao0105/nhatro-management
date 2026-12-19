@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../models/system_health_model.dart';
+import '../../shared/models/system_health_model.dart';
 import '../auth/role_access.dart';
 import '../navigation/service_port_navigation.dart';
 import 'api_constants.dart';
@@ -98,7 +98,7 @@ class SoaServices {
   static SoaServiceConfig? forRoute(String location) {
     final root = location.split('/').take(2).join('/');
     return switch (root) {
-      RoleAccess.accounts || RoleAccess.settings || '/login' || '/register' => identity,
+      RoleAccess.accounts || RoleAccess.settings || RoleAccess.myPersonalProfile || '/login' || '/register' => identity,
       RoleAccess.properties || RoleAccess.rooms || RoleAccess.myRoom || RoleAccess.maintenance => property,
       RoleAccess.tenants || RoleAccess.myProfile => tenant,
       RoleAccess.contracts || RoleAccess.myContracts => contract,

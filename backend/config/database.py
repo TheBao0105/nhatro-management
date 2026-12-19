@@ -30,7 +30,7 @@ def sql_server_settings():
     trusted = os.getenv('DB_TRUSTED_CONNECTION', 'yes').strip().lower() == 'yes'
     return {
         'ENGINE': 'mssql',
-        'HOST': os.getenv('DB_SERVER', r'.\SQLEXPRESS'),
+        'HOST': os.getenv('DB_SERVER', r'.\SQLEXPRESS02'),
         'PORT': os.getenv('DB_PORT', ''),
         'USER': '' if trusted else os.getenv('DB_USER', ''),
         'PASSWORD': '' if trusted else os.getenv('DB_PASSWORD', ''),

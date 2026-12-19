@@ -7,7 +7,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/services/api_client.dart';
 
 /// "Nguyễn Văn An" -> first_name "Nguyễn Văn", last_name "An" (theo quy ước dữ liệu hiện có;

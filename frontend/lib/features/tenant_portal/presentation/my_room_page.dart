@@ -10,7 +10,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../widgets/portal_widgets.dart';
+import '../../../core/widgets/read_only_fields.dart';
 
 /// TENANT — Phòng đang thuê (chỉ xem). Property Service chỉ trả phòng mà tài khoản này ĐANG thuê
 /// (theo liên kết hồ sơ người thuê ở Tenant Service).

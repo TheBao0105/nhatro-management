@@ -1,3 +1,5 @@
+import 'app_models.dart';
+
 /// Số liệu tổng hợp do API Gateway gộp từ các service: GET /api/dashboard/summary/
 /// Trường nào null nghĩa là service sở hữu số liệu đó đang không phản hồi.
 class DashboardSummary {
@@ -18,6 +20,7 @@ class DashboardSummary {
   final int? unpaidInvoices;
   final int? overdueInvoices;
   final double? unpaidAmount;
+  final List<MonthlyRevenuePoint> monthlyRevenue;
   final bool complete;
   final List<String> failedSources;
 
@@ -39,12 +42,32 @@ class DashboardSummary {
     this.unpaidInvoices,
     this.overdueInvoices,
     this.unpaidAmount,
+    this.monthlyRevenue = const [],
     this.complete = true,
     this.failedSources = const [],
   });
 
   static int? _int(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
   static double? _double(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+
+  static List<MonthlyRevenuePoint> _parseRevenue(dynamic rows) {
+    if (rows is! List) return const [];
+    final yearMonth = RegExp(r'^[0-9]{4}-(0[1-9]|1[0-2])$');
+    final result = <MonthlyRevenuePoint>[];
+    for (final row in rows) {
+      if (row is! Map) return const [];
+      final month = row['month'];
+      final amount = _double(row['amount']);
+      if (month is! String || !yearMonth.hasMatch(month) || amount == null || !amount.isFinite) {
+        return const [];
+      }
+      result.add(MonthlyRevenuePoint(
+        monthLabel: '${month.substring(5)}/${month.substring(2, 4)}',
+        amountInMillions: amount / 1000000,
+      ));
+    }
+    return List.unmodifiable(result);
+  }
 
   factory DashboardSummary.fromJson(Map<String, dynamic> json) {
     final errors = (json['errors'] as List?) ?? const [];
@@ -66,6 +89,7 @@ class DashboardSummary {
       unpaidInvoices: _int(json['unpaid_invoices']),
       overdueInvoices: _int(json['overdue_invoices']),
       unpaidAmount: _double(json['unpaid_amount']),
+      monthlyRevenue: _parseRevenue(json['monthly_revenue']),
       complete: json['complete'] != false,
       failedSources: errors
           .whereType<Map>()

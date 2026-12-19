@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from django.http import Http404
 from django.test import RequestFactory, SimpleTestCase
 
 from common import web_views
@@ -75,3 +76,22 @@ class WebPortTests(SimpleTestCase):
                 self.assertEqual(third.status_code, 200)
                 self.assertNotEqual(third['ETag'], etag)
                 third.close()
+
+    def test_versioned_scripts_share_cache_across_pages_but_html_is_revalidated(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            (root / 'index.html').write_text('<head></head><script src="flutter_bootstrap.js"></script>')
+            (root / 'main.dart.js').write_text('/* bundle */')
+            with patch.object(web_views, 'WEB_BUILD', root):
+                for page in ('accounts', 'rooms/7', 'my-bills'):
+                    html = web_views.flutter_app(self.requests.get('/_app/' + page), page)
+                    self.assertContains(html, '/_app/' + web_views.BUILD_PREFIX + 'flutter_bootstrap.js')
+                    self.assertContains(html, '/_app/' + web_views.BUILD_PREFIX + 'main.dart.js')
+                    self.assertEqual(html['Cache-Control'], 'no-cache')
+                name = web_views.BUILD_PREFIX + 'main.dart.js'
+                response = web_views.flutter_app(self.requests.get('/_app/' + name), name)
+                self.assertIn('immutable', response['Cache-Control'])
+                response.close()
+                for invalid in ('_build/old/main.dart.js', web_views.BUILD_PREFIX + 'index.html'):
+                    with self.assertRaises(Http404):
+                        web_views.flutter_app(self.requests.get('/_app/' + invalid), invalid)

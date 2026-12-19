@@ -39,6 +39,8 @@ TEMPLATES = [{
 
 ROOT_URLCONF = 'services.identity_service.service_urls'
 DATABASES = {'default': service_database(SERVICE_KEY)}
+if DATABASES['default']['ENGINE'] == 'mssql':
+    MIGRATION_MODULES = {'token_blacklist': 'config.blacklist_migrations'}
 
 AUTH_USER_MODEL = 'identity_service.User'
 AUTH_PASSWORD_VALIDATORS = [
@@ -54,7 +56,9 @@ SIMPLE_JWT = {**_BASE_JWT, 'BLACKLIST_AFTER_ROTATION': True}
 
 # /api/auth/test-users/ (tài khoản mẫu) chỉ bật khi dev.
 import os as _os  # noqa: E402
-EXPOSE_TEST_ACCOUNTS = _os.getenv('EXPOSE_TEST_ACCOUNTS', str(DEBUG)).strip().lower() in ('1', 'true', 'yes')  # noqa: F405
+EXPOSE_TEST_ACCOUNTS = DEBUG and _os.getenv('EXPOSE_TEST_ACCOUNTS', 'false').strip().lower() in ('1', 'true', 'yes')  # noqa: F405
+DEV_PAYMENT_LOGIN = (EXPOSE_TEST_ACCOUNTS and _os.name == 'nt'
+                     and _os.getenv('DEV_PAYMENT_LOGIN', '').strip().lower() in ('1', 'true', 'yes'))
 
 SPECTACULAR_SETTINGS = spectacular_settings(
     f'Identity Service API (:{SERVICE_PORT})', 'Đăng ký, đăng nhập, JWT, refresh, logout, đổi mật khẩu, quản lý tài khoản & role.')

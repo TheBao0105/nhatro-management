@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,8 @@ import 'core/auth/role_access.dart';
 import 'core/navigation/service_port_navigation.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account/presentation/accounts_page.dart';
+import 'features/account/presentation/my_personal_profile_page.dart';
+import 'features/account/presentation/settings_page.dart';
 import 'features/auth/presentation/forbidden_page.dart';
 import 'features/auth/presentation/login_page.dart';
 import 'features/auth/presentation/register_page.dart';
@@ -15,7 +19,6 @@ import 'features/contract/presentation/contract_page.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
 import 'features/maintenance/presentation/maintenance_page.dart';
 import 'features/notification/presentation/notification_page.dart';
-import 'features/notification/presentation/settings_page.dart';
 import 'features/property/presentation/property_page.dart';
 import 'features/system/presentation/system_page.dart';
 import 'features/tenant_portal/presentation/my_bills_page.dart';
@@ -26,11 +29,13 @@ import 'features/room/presentation/room_create_page.dart';
 import 'features/room/presentation/room_detail_page.dart';
 import 'features/room/presentation/room_page.dart';
 import 'features/tenant/presentation/tenant_page.dart';
-import 'providers/auth_provider.dart';
+import 'shared/providers/auth_provider.dart';
 import 'shared/layouts/main_layout.dart';
 import 'shared/services/app_data_repository.dart';
 
 void main() {
+  // Enter the service shell before restoring a session on a temporary Flutter port.
+  if (enterServiceWeb()) return;
   usePathUrlStrategy();
   runApp(const NhaTroManagerApp());
 }
@@ -51,13 +56,20 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
   late final AppDataRepository _repository = widget.repository ?? AppDataRepository();
   AuthStatus? _lastStatus;
   String? _lastRole;
-  int _redirectGeneration = 0;
   String? _requestedPage;
+  Timer? _noticeTimer;
 
   @override
   void initState() {
     super.initState();
     _auth.addListener(_onAuthChanged);
+    if (widget.repository == null) {
+      _noticeTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (_auth.isAuthenticated && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+          _repository.refreshNotices();
+        }
+      });
+    }
     if (widget.authProvider == null) {
       _auth.restoreSession();
     } else {
@@ -95,17 +107,19 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
       ...switch (section) {
         '' when RoleAccess.isManager(_auth.role) => {
           DataSection.dashboard, DataSection.properties, DataSection.invoices,
-          if (_auth.role == RoleAccess.landlord) DataSection.tenants,
+          DataSection.rooms, DataSection.tenants,
         },
         '' => {DataSection.properties, DataSection.rooms, DataSection.contracts,
           DataSection.invoices, DataSection.tenants},
-        'properties' || 'my-room' => {DataSection.properties, DataSection.rooms},
         'rooms' when path != RoleAccess.rooms && path != '${RoleAccess.rooms}/create' =>
           {DataSection.properties, DataSection.rooms, DataSection.contracts, DataSection.tenants},
-        'rooms' => {DataSection.properties, DataSection.rooms},
+        'properties' || 'my-room' || 'rooms' => {DataSection.properties, DataSection.rooms},
         'tenants' || 'my-profile' => {DataSection.rooms, DataSection.tenants},
         'contracts' || 'my-contracts' => {DataSection.rooms, DataSection.tenants, DataSection.contracts},
         'bills' => {DataSection.rooms, DataSection.tenants, DataSection.contracts, DataSection.invoices},
+        'notifications' when RoleAccess.isManager(_auth.role) => {
+          DataSection.rooms, DataSection.tenants,
+        },
         'my-bills' => {DataSection.rooms, DataSection.tenants, DataSection.invoices},
         'maintenance' => {DataSection.rooms, DataSection.maintenance, DataSection.maintenanceHistory},
         _ => const <DataSection>{},
@@ -113,12 +127,13 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_auth.isAuthenticated || _requestedPage != path) return;
-      _repository.loadPage(sections);
+      _repository.loadPage(sections, manageNotifications: _auth.isAdmin && section == 'notifications');
     });
   }
 
   @override
   void dispose() {
+    _noticeTimer?.cancel();
     _auth.removeListener(_onAuthChanged);
     super.dispose();
   }
@@ -139,7 +154,6 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
       return const Allow();
     } : null,
     redirect: (_, state) {
-      final generation = ++_redirectGeneration;
       final path = state.uri.path;
       // Route cũ -> route chuẩn (giữ tương thích link/bookmark).
       final legacy = RoleAccess.legacyRedirects[path];
@@ -166,12 +180,7 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
             }
             return RoleAccess.homeFor(role);
           }
-          if (RoleAccess.canAccess(role, path)) {
-            return navigateToServicePort(
-              state.uri,
-              () => mounted && generation == _redirectGeneration && _auth.isAuthenticated,
-            );
-          }
+          if (RoleAccess.canAccess(role, path)) return null;
           // Trang không thuộc vai trò (vd. gõ thẳng URL) -> báo không có quyền.
           return Uri(path: RoleAccess.forbiddenRoute, queryParameters: {'from': path}).toString();
       }
@@ -220,6 +229,7 @@ class _NhaTroManagerAppState extends State<NhaTroManagerApp> {
           _page(RoleAccess.myBills, const MyBillsPage()),
           // Chung
           _page(RoleAccess.notifications, const NotificationPage()),
+          _page(RoleAccess.myPersonalProfile, const MyPersonalProfilePage()),
           _page(RoleAccess.settings, const SettingsPage()),
           GoRoute(
             path: RoleAccess.forbiddenRoute,

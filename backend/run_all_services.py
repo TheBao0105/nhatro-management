@@ -49,23 +49,40 @@ def pipe_output(name, proc):
     proc.stdout.close()
 
 
+def seed_local_demo_once():
+    marker = BACKEND_DIR / '.env.demo-once'
+    if not marker.is_file() or marker.read_text(encoding='utf-8').strip() != 'QN_DEMO_V1':
+        return
+    print('==> Loading local demo data into SQL Server (one time)', flush=True)
+    script = BACKEND_DIR / 'scripts' / 'seed_local_demo.py'
+    result = subprocess.run([sys.executable, script, '--apply'], cwd=BACKEND_DIR)
+    if result.returncode == 0:
+        marker.unlink(missing_ok=True)
+    else:
+        print('Demo setup failed. Check the error above. Continuing startup without retrying this run.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--migrate', action='store_true', help='Chạy migrate cho DB của từng service trước')
     parser.add_argument('--reload', action='store_true', help='Bật autoreload (mặc định tắt để dễ quản lý process)')
     parser.add_argument('--only', nargs='+', choices=[s[0] for s in SERVICES], help='Chỉ chạy các service này')
     parser.add_argument('--host', default='127.0.0.1', help='Địa chỉ bind (0.0.0.0 để mở ra mạng LAN)')
-    parser.add_argument('--web', action='store_true', help='Build Flutter Web và mở giao diện qua cổng của từng service')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--web', action='store_true', help='Build Flutter Web và mở giao diện qua cổng của từng service')
+    mode.add_argument('--api-only', action='store_true', help='Chỉ chạy API, dùng với Flutter hot reload')
     args = parser.parse_args()
 
     selected = [s for s in SERVICES if not args.only or s[0] in args.only]
-    if args.web:
+    local = args.host in ('127.0.0.1', 'localhost')
+    web = args.web or (local and not args.only and not args.api_only)
+    if web:
         ports = [s[2] for s in [*SERVICES, GATEWAY]]
         if len(ports) != len(set(ports)):
             parser.error('--web requires a separate port for the Gateway and for each service.')
         flutter = shutil.which('flutter')
         if flutter is None:
-            parser.error('--web requires flutter on PATH.')
+            parser.error('Flutter is required on PATH. Use --api-only for backend development.')
         frontend = BACKEND_DIR.parent / 'frontend'
         sprint_lock = os.getenv('SPRINT_FEATURE_LOCK', 'true').strip().lower() in ('1', 'true', 'yes')
         build = subprocess.run([
@@ -76,6 +93,9 @@ def main():
         if build.returncode:
             return build.returncode
         os.environ['SOA_WEB_ENABLED'] = '1'
+        print(f'==> Web: http://{args.host}:{GATEWAY_PORT}/', flush=True)
+    elif args.api_only:
+        os.environ['SOA_WEB_ENABLED'] = '0'
 
     if args.migrate:
         for key, name, _port, cwd, settings_module in selected:
@@ -84,6 +104,10 @@ def main():
             if code != 0:
                 print(f'❌ migrate {name} thất bại (exit {code})')
                 return code
+
+    if (not args.only and local
+            and os.getenv('DEBUG', '').strip().lower() in ('1', 'true', 'yes')):
+        seed_local_demo_once()
 
     procs = []
     for key, name, port, cwd, settings_module in [*selected, GATEWAY]:
@@ -95,8 +119,14 @@ def main():
         procs.append((name, port, proc))
         threading.Thread(target=pipe_output, args=(name, proc), daemon=True).start()
 
+    if any(key == 'billing' for key, *_ in selected):
+        reminders = manage(BACKEND_DIR, 'config.service_settings.billing', 'billing_reminders', '--loop')
+        procs.append(('Billing reminders', None, reminders))
+
     print('\n' + '=' * 64)
     for name, port, _ in procs:
+        if port is None:
+            continue
         print(f'  {name:<9} http://{args.host}:{port}/')
     print(f'  System health: http://{args.host}:{GATEWAY_PORT}/api/system/health/')
     print('  Ctrl+C để dừng toàn bộ')
@@ -126,6 +156,10 @@ def main():
         while not stopping:
             for name, port, proc in procs:
                 if proc.poll() is not None and not stopping:
+                    if port is None:
+                        print('⚠️ Tiến trình nhắc hạn đã dừng.')
+                        procs.remove((name, port, proc))
+                        continue
                     print(f'⚠️  {name} (:{port}) đã dừng với exit code {proc.returncode}. '
                           f'Gateway sẽ báo service này DOWN.')
                     procs.remove((name, port, proc))

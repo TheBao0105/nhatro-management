@@ -1,9 +1,13 @@
 import sys
 from contextlib import closing
+from pathlib import Path
 
 import pyodbc
 
-from config.database import sql_server_database_names, sql_server_settings
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from config.database import sql_server_database_names, sql_server_settings  # noqa: E402
 
 
 def _odbc_value(value):

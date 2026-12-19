@@ -14,9 +14,9 @@ import '../../../core/widgets/section_status.dart';
 import '../../../core/widgets/simple_list_row.dart';
 import '../../../core/widgets/stat_card.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/services/app_data_repository.dart';
-import '../widgets/portal_widgets.dart';
+import '../../../core/widgets/read_only_fields.dart';
 
 /// Dashboard cá nhân của TENANT: phòng đang thuê, hợp đồng, hóa đơn, thông báo — chỉ dữ liệu của mình
 /// (backend lọc theo liên kết hồ sơ người thuê). Không có số liệu cứng; chưa tải được -> "—".
@@ -42,7 +42,7 @@ class TenantDashboard extends StatelessWidget {
         .where((c) => const {'ACTIVE', 'EXTENDED', 'EXPIRING'}.contains(c.status))
         .length;
     final unpaid = repo.invoices.where((i) => i.status == 'UNPAID' || i.status == 'OVERDUE').toList();
-    final unpaidTotal = unpaid.fold<double>(0, (sum, i) => sum + i.totalAmount);
+    final unpaidTotal = unpaid.fold<double>(0, (sum, i) => sum + i.displayAmount);
     final room = repo.rooms.firstOrNull;
     final property = room == null ? null : repo.properties.where((p) => p.id == room.propertyId).firstOrNull;
 
@@ -187,7 +187,7 @@ class TenantDashboard extends StatelessWidget {
               for (final i in repo.invoices.take(5))
                 SimpleListRow(
                   title: '${i.code} · Kỳ ${i.billingMonth}',
-                  subtitle: '${AppFormatters.currency(i.totalAmount)} · Hạn ${i.dueDate.isEmpty ? '—' : i.dueDate}',
+                  subtitle: '${AppFormatters.currency(i.displayAmount)} · Hạn ${i.dueDate.isEmpty ? '—' : i.dueDate}',
                   trailing: StatusBadge.fromInvoiceStatus(i.status),
                 ),
             ],

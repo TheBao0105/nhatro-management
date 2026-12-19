@@ -1,7 +1,4 @@
-import 'dart:async';
-
-FutureOr<String?> navigateToServicePort(Uri route, bool Function() isCurrent) =>
-    null;
+bool enterServiceWeb() => false;
 
 bool handOffServicePage(Uri route) => false;
 bool get serviceHandoffAvailable => false;

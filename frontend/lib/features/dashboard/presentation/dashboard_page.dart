@@ -15,7 +15,7 @@ import '../../../core/widgets/simple_list_row.dart';
 import '../../../core/widgets/stat_card.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
 import '../../tenant_portal/presentation/tenant_dashboard.dart';
@@ -263,17 +263,23 @@ class DashboardPage extends StatelessWidget {
                 subtitle: 'Biểu đồ sẽ hiển thị khi kết nối được API Gateway.',
               );
             }
-            // Backend (Gateway /dashboard/summary/) chưa cung cấp chuỗi doanh thu theo tháng:
-            // hiển thị trạng thái rỗng, không vẽ số bịa.
-            final Widget revenueChart = repo.revenuePoints.isEmpty
-                ? const EmptyState(
-                    key: Key('revenue_chart_empty'),
-                    icon: Icons.bar_chart_rounded,
-                    title: 'Chưa có dữ liệu doanh thu theo tháng',
-                    subtitle: 'Hệ thống chưa cung cấp số liệu doanh thu theo từng tháng. '
-                        'Doanh thu dự kiến hiện tại xem ở thẻ "Doanh thu dự kiến / tháng".',
-                  )
-                : MonthlyRevenueChart(points: repo.revenuePoints);
+            final Widget revenueChart;
+            if (repo.revenuePoints.isNotEmpty) {
+              revenueChart = MonthlyRevenueChart(points: repo.revenuePoints);
+            } else if (loadingSummary || summaryState.status == LoadStatus.notLoaded) {
+              revenueChart = const LoadingState(message: 'Đang tải doanh thu theo tháng…');
+            } else {
+              revenueChart = EmptyState(
+                key: const Key('revenue_chart_empty'),
+                icon: Icons.bar_chart_rounded,
+                title: 'Không tải được doanh thu theo tháng',
+                subtitle: summaryState.isForbidden
+                    ? 'Tài khoản của bạn không có quyền xem số liệu tổng quan.'
+                    : 'Chưa nhận được số liệu hóa đơn đã thanh toán từ dịch vụ thanh toán.',
+                actionLabel: 'Thử lại',
+                onAction: summaryState.isForbidden ? null : retry,
+              );
+            }
 
             if (isWide) {
               return Row(
@@ -467,7 +473,7 @@ class DashboardPage extends StatelessWidget {
                     label: 'SỐ TIỀN',
                     width: 150,
                     cellBuilder: (item) => Text(
-                      AppFormatters.currency(item.totalAmount),
+                      AppFormatters.currency(item.displayAmount),
                       style: AppTypography.bodyBold.copyWith(
                         color: AppColors.secondary,
                       ),
@@ -738,7 +744,12 @@ class _TenantOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppDataRepository>();
-    final active = repo.tenants.where((t) => t.status == 'ACTIVE').length;
+    final state = repo.sectionState(DataSection.tenants);
+    final summary = state.isForbidden ? null : repo.dashboardSummary;
+    final total = state.hasData ? repo.tenants.length : summary?.totalTenants;
+    final active = state.hasData
+        ? repo.tenants.where((t) => t.status == 'ACTIVE').length
+        : summary?.activeTenants;
     return AppSurfaceCard(
       key: const Key('dashboard_tenant_overview'),
       padding: AppSpacing.cardPadding,
@@ -754,7 +765,7 @@ class _TenantOverviewCard extends StatelessWidget {
                     const Text('Khách thuê', style: AppTypography.sectionTitle),
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
-                      '${repo.tenants.length} hồ sơ · $active đang thuê',
+                      "${total ?? '—'} hồ sơ · ${active ?? '—'} đang thuê",
                       style: AppTypography.caption,
                     ),
                   ],
@@ -772,9 +783,9 @@ class _TenantOverviewCard extends StatelessWidget {
           const Divider(height: 1),
           SectionStatus(
             key: const Key('dashboard_tenants_status'),
-            state: repo.sectionState(DataSection.tenants),
+            state: state,
             isEmpty: repo.tenants.isEmpty,
-            syncing: repo.isSyncing,
+            syncing: repo.isSyncing || state.status == LoadStatus.notLoaded,
             what: 'danh sách khách thuê',
             emptyText: 'Chưa có khách thuê nào.',
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),

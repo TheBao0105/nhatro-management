@@ -13,7 +13,7 @@ import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/pagination_widget.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/models/app_models.dart';
 import '../../../shared/services/app_data_repository.dart';
 

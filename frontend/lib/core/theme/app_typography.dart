@@ -9,16 +9,6 @@ class AppTypography {
   static const List<String> fontFallback = ['Roboto', 'sans-serif'];
 
   // Stitch Scale Tokens
-  static const TextStyle displayLg = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fontFallback,
-    fontSize: 30,
-    fontWeight: FontWeight.w800,
-    color: AppColors.textPrimary,
-    letterSpacing: 0.5,
-    height: 38 / 30,
-  );
-
   static const TextStyle displayLgMobile = TextStyle(
     fontFamily: fontFamily,
     fontFamilyFallback: fontFallback,
@@ -72,15 +62,6 @@ class AppTypography {
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
     height: 20 / 15,
-  );
-
-  static const TextStyle bodyLg = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fontFallback,
-    fontSize: 15,
-    fontWeight: FontWeight.w400,
-    color: AppColors.textBody,
-    height: 22 / 15,
   );
 
   static const TextStyle bodyMd = TextStyle(

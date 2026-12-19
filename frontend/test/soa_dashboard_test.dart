@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nhatro_frontend/features/dashboard/presentation/widgets/soa_architecture_card.dart';
-import 'package:nhatro_frontend/models/dashboard_summary_model.dart';
-import 'package:nhatro_frontend/models/system_health_model.dart';
+import 'package:nhatro_frontend/shared/models/dashboard_summary_model.dart';
+import 'package:nhatro_frontend/shared/models/system_health_model.dart';
 
 Map<String, dynamic> _healthJson() => {
       'gateway': {'status': 'UP', 'port': 8000},

@@ -12,10 +12,6 @@ class AppColors {
   static const Color primaryLight = Color(0xFFEFF6FF);
   static const Color primaryBorder = Color(0xFFBFDBFE);
 
-  // Secondary / Accent — Deep Teal (retained for compatibility)
-  static const Color accent = Color(0xFF0F766E);
-  static const Color accentLight = Color(0xFFF0FDFA);
-
   // Semantic — Success / Available (Green)
   static const Color success = Color(0xFF10B981);
   static const Color successLight = Color(0xFFDCFCE7);

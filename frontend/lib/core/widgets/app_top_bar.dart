@@ -7,7 +7,7 @@ import '../constants/app_spacing.dart';
 import '../constants/soa_services.dart';
 import '../theme/app_typography.dart';
 import '../utils/responsive.dart';
-import '../../models/system_health_model.dart';
+import '../../shared/models/system_health_model.dart';
 import 'status_badge.dart';
 
 class AppTopBar extends StatelessWidget {

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_spacing.dart';
-import '../../../core/theme/app_typography.dart';
+import '../constants/app_colors.dart';
+import '../constants/app_spacing.dart';
+import '../theme/app_typography.dart';
 
-/// Một dòng "nhãn: giá trị" chỉ đọc (trang của khách thuê).
+/// Một dòng "nhãn: giá trị" chỉ đọc.
 class InfoRow extends StatelessWidget {
   final String label;
   final String value;

@@ -16,7 +16,7 @@ import 'package:nhatro_frontend/features/property/presentation/property_page.dar
 import 'package:nhatro_frontend/features/room/presentation/room_create_page.dart';
 import 'package:nhatro_frontend/features/room/presentation/room_page.dart';
 import 'package:nhatro_frontend/main.dart';
-import 'package:nhatro_frontend/providers/auth_provider.dart';
+import 'package:nhatro_frontend/shared/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';

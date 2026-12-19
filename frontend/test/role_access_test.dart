@@ -18,7 +18,7 @@ import 'package:nhatro_frontend/features/contract/presentation/contract_page.dar
 import 'package:nhatro_frontend/features/dashboard/presentation/dashboard_page.dart';
 import 'package:nhatro_frontend/features/maintenance/presentation/maintenance_page.dart';
 import 'package:nhatro_frontend/features/notification/presentation/notification_page.dart';
-import 'package:nhatro_frontend/features/notification/presentation/settings_page.dart';
+import 'package:nhatro_frontend/features/account/presentation/settings_page.dart';
 import 'package:nhatro_frontend/features/property/presentation/property_page.dart';
 import 'package:nhatro_frontend/features/room/presentation/room_create_page.dart';
 import 'package:nhatro_frontend/features/room/presentation/room_detail_page.dart';
@@ -31,7 +31,7 @@ import 'package:nhatro_frontend/features/tenant_portal/presentation/my_profile_p
 import 'package:nhatro_frontend/features/tenant_portal/presentation/my_room_page.dart';
 import 'package:nhatro_frontend/features/tenant_portal/presentation/tenant_dashboard.dart';
 import 'package:nhatro_frontend/main.dart';
-import 'package:nhatro_frontend/providers/auth_provider.dart';
+import 'package:nhatro_frontend/shared/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';

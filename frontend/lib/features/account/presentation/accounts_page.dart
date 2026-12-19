@@ -13,7 +13,7 @@ import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/services/app_data_repository.dart';
 
 /// ADMIN — Quản lý tài khoản toàn hệ thống (`/accounts`, Identity Service).

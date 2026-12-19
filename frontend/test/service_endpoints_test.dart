@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nhatro_frontend/features/dashboard/presentation/dashboard_page.dart';
 import 'package:nhatro_frontend/main.dart';
-import 'package:nhatro_frontend/providers/auth_provider.dart';
+import 'package:nhatro_frontend/shared/providers/auth_provider.dart';
 import 'package:nhatro_frontend/shared/services/api_client.dart';
 import 'package:nhatro_frontend/shared/services/app_data_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';

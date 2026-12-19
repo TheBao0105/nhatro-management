@@ -133,7 +133,8 @@ DASHBOARD_SOURCES = {
         'estimated_monthly_revenue', 'open_maintenance_requests']),
     'tenant': ('/api/tenants/summary/', ['total_tenants', 'active_tenants']),
     'contract': ('/api/contracts/summary/', ['active_contracts', 'expiring_soon_contracts']),
-    'billing': ('/api/billing/invoices/summary/', ['unpaid_invoices', 'overdue_invoices', 'unpaid_amount']),
+    'billing': ('/api/billing/invoices/summary/', [
+        'unpaid_invoices', 'overdue_invoices', 'unpaid_amount', 'monthly_revenue']),
 }
 
 

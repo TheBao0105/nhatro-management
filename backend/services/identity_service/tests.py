@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 import requests
@@ -199,6 +202,120 @@ class IdentityPermissionPolicyTests(IdentityTestCase):
             res = APIClient().get('/api/auth/test-users/')
             self.assertEqual(res.status_code, status.HTTP_200_OK)
             self.assertNotIn('ADMIN', [a['role'] for a in res.data['test_accounts']])
+
+
+@override_settings(DEBUG=True, EXPOSE_TEST_ACCOUNTS=True)
+class DemoLoginTests(IdentityTestCase):
+    url = '/api/auth/test-users/'
+
+    def setUp(self):
+        self.client = APIClient(HTTP_HOST='127.0.0.1:8001', HTTP_X_FORWARDED_HOST='localhost:8000',
+                                HTTP_X_FORWARDED_FOR='127.0.0.1', HTTP_ORIGIN='http://localhost:8000')
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(self.settings(BASE_DIR=Path(folder)))
+        self.enterContext(mock.patch.dict(os.environ, {
+            'DEV_LOGIN_CHUTRO1_PASSWORD': 'demo-owner-only',
+            'DEV_LOGIN_KHACH1_PASSWORD': 'demo-tenant-only',
+        }))
+        self.owner = User.objects.create_user(username='chutro1', role=UserRole.LANDLORD,
+                                              password='demo-owner-only')
+        self.tenant = User.objects.create_user(username='khach1', role=UserRole.TENANT,
+                                               password='demo-tenant-only')
+
+    def login_demo(self, name, **headers):
+        return self.client.post(self.url, {'username': name}, format='json', **headers)
+
+    def test_dev_01_list_and_login_never_disclose_passwords(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'no-store')
+        self.assertEqual([a['username'] for a in response.data['test_accounts']], ['chutro1', 'khach1'])
+        self.assertNotIn(b'password', response.content)
+        for user in (self.owner, self.tenant):
+            result = self.login_demo(user.username)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result['Cache-Control'], 'no-store')
+            self.assertEqual(result.data['user']['id'], user.pk)
+            self.assertEqual(AccessToken(result.data['access'])['role'], user.role)
+            self.assertIn('refresh', result.data)
+            self.assertNotIn(b'password', result.content)
+            self.assertNotIn(b'demo-', result.content)
+
+    def test_dev_02_rejects_stale_or_missing_config_and_ignores_client_password(self):
+        self.owner.set_password('new-test-password')
+        self.owner.save()
+        response = self.client.post(self.url, {'username': 'chutro1', 'password': 'new-test-password'}, format='json')
+        self.assertEqual(response.status_code, 401)
+        os.environ['DEV_LOGIN_CHUTRO1_PASSWORD'] = 'new-test-password'
+        self.assertEqual(self.login_demo('chutro1').status_code, 200)
+        del os.environ['DEV_LOGIN_CHUTRO1_PASSWORD']
+        self.assertEqual(self.login_demo('chutro1').status_code, 401)
+        self.assertEqual([a['username'] for a in self.client.get(self.url).data['test_accounts']], ['khach1'])
+
+    def test_dev_03_never_issues_privileged_or_inactive_sessions(self):
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+        self.assertEqual(self.login_demo('admin').status_code, 400)
+        for change in ({'role': 'ADMIN'}, {'role': 'STAFF'}, {'role': 'TENANT'}, {'is_superuser': True},
+                       {'is_staff': True}, {'is_active': False}):
+            with self.subTest(change=change):
+                User.objects.filter(pk=self.owner.pk).update(**change)
+                self.assertEqual(self.login_demo('chutro1').status_code, 401)
+                self.assertEqual([a['username'] for a in self.client.get(self.url).data['test_accounts']], ['khach1'])
+                self.owner.save()
+        self.assertFalse(OutstandingToken.objects.exists())
+
+    def test_dev_04_local_only_and_explicitly_enabled(self):
+        for headers in ({'REMOTE_ADDR': '192.0.2.10'}, {'HTTP_X_FORWARDED_FOR': '192.0.2.10'},
+                        {'HTTP_ORIGIN': 'https://untrusted.example'}, {'HTTP_X_FORWARDED_HOST': 'public.example'}):
+            self.assertEqual(self.client.get(self.url, **headers).status_code, 404)
+            self.assertEqual(self.login_demo('khach1', **headers).status_code, 404)
+        with self.settings(EXPOSE_TEST_ACCOUNTS=False):
+            self.assertEqual(self.client.get(self.url).status_code, 404)
+            self.assertEqual(self.login_demo('khach1').status_code, 404)
+        with self.settings(DEBUG=False):
+            self.assertEqual(self.login_demo('khach1').status_code, 404)
+
+    @override_settings(DEV_PAYMENT_LOGIN=True)
+    def test_dev_05_payment_accounts_require_confirmation_and_correct_database_role(self):
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+        from . import dev_login
+        from common.network import GATEWAY_PORT
+
+        self.client = APIClient(HTTP_X_FORWARDED_HOST=f'localhost:{GATEWAY_PORT}',
+                                HTTP_X_FORWARDED_FOR='127.0.0.1', HTTP_ORIGIN=f'http://localhost:{GATEWAY_PORT}')
+        users = [
+            User.objects.create_superuser(username='admin', role='ADMIN', password='private-test-only'),
+            User.objects.create_user(username='qn_demo_chu1', role='LANDLORD', password='private-test-only'),
+            User.objects.create_user(username='qn_demo_chu2', role='LANDLORD', password='private-test-only'),
+        ]
+        with mock.patch.object(dev_login, 'configured', return_value=True), \
+                mock.patch('services.identity_service.views.configured', return_value=True), \
+                mock.patch('services.identity_service.serializers.configured', return_value=True), \
+                mock.patch.object(dev_login, '_windows_password', return_value=None) as prompt:
+            accounts = self.client.get(self.url).data['test_accounts']
+            self.assertEqual({a['id'] for a in accounts if a.get('requires_confirmation')}, {u.pk for u in users})
+            with self.settings(DEV_PAYMENT_LOGIN=False):
+                self.assertEqual(self.login_demo('admin').status_code, 400)
+                self.assertEqual(len(self.client.get(self.url).data['test_accounts']), 2)
+            self.assertEqual(self.login_demo('admin', HTTP_ORIGIN='http://localhost:9999').status_code, 400)
+            self.assertEqual(self.login_demo('admin', HTTP_X_FORWARDED_FOR='192.0.2.10').status_code, 404)
+            prompt.assert_not_called()
+            self.assertEqual(self.login_demo('admin').status_code, 401)
+            prompt.assert_called_once_with('admin', confirm=True)
+            self.assertFalse(OutstandingToken.objects.exists())
+            prompt.return_value = 'private-test-only'
+            for user in users:
+                response = self.login_demo(user.username)
+                prompt.assert_called_with(user.username, confirm=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(b'private-test-only', response.content)
+                token = AccessToken(response.data['access'])
+                self.assertEqual((int(token['user_id']), token['role']), (user.pk, user.role))
+            User.objects.filter(pk=users[1].pk).update(role='ADMIN', is_superuser=True)
+            User.objects.filter(pk=users[2].pk).update(is_active=False)
+            for user in users[1:]:
+                self.assertEqual(self.login_demo(user.username).status_code, 401)
+            self.assertEqual(OutstandingToken.objects.count(), 3)
 
 
 class PublicRegisterTests(IdentityTestCase):

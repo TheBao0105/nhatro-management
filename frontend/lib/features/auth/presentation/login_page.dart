@@ -8,7 +8,7 @@ import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../shared/providers/auth_provider.dart';
 
 /// Đăng nhập qua API Gateway -> Identity Service (JWT).
 class LoginPage extends StatefulWidget {
@@ -24,6 +24,7 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordCtrl = TextEditingController();
   bool _obscure = true;
   List<Map<String, dynamic>> _devAccounts = const [];
+  String? _confirming;
 
   @override
   void initState() {
@@ -46,15 +47,29 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit() async {
+    if (context.read<AuthProvider>().isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     // Router tự chuyển sang /dashboard khi AuthProvider báo đã đăng nhập.
     await context.read<AuthProvider>().login(_usernameCtrl.text, _passwordCtrl.text);
   }
 
-  Future<void> _quickLogin(String username, String password) async {
-    _usernameCtrl.text = username;
-    _passwordCtrl.text = password;
-    await context.read<AuthProvider>().login(username, password);
+  Future<void> _quickLogin(Map<String, dynamic> account) async {
+    final username = account['username'] as String;
+    if (account['requires_confirmation'] == true) {
+      setState(() => _confirming = username);
+    }
+    try {
+      await context.read<AuthProvider>().loginDemo(username);
+    } finally {
+      if (mounted && _confirming != null) setState(() => _confirming = null);
+    }
+  }
+
+  String _accountLabel(Map<String, dynamic> account) {
+    if (account['requires_confirmation'] == true && account['role'] == 'LANDLORD') {
+      return '${account['name']} · #${account['id']}';
+    }
+    return '${account['username']} (${account['role']})';
   }
 
   @override
@@ -165,18 +180,24 @@ class _LoginPageState extends State<LoginPage> {
                         children: [
                           for (final acc in _devAccounts)
                             AppButton(
-                              label: '${acc['username']} (${acc['role']})',
+                              label: _accountLabel(acc),
+                              icon: acc['requires_confirmation'] == true ? Icons.lock_outline : null,
                               compact: true,
                               variant: AppButtonVariant.outlined,
-                              onPressed: auth.isLoading
-                                  ? null
-                                  : () => _quickLogin(
-                                        '${acc['username'] ?? ''}',
-                                        '${acc['password'] ?? ''}',
-                                      ),
+                              onPressed: auth.isLoading ? null : () => _quickLogin(acc),
                             ),
                         ],
                       ),
+                      if (_devAccounts.any((acc) => acc['requires_confirmation'] == true)) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          _confirming == null
+                              ? 'Các nút có biểu tượng khóa cần xác nhận trên máy Windows chạy Identity.'
+                              : 'Chọn Yes trên Windows trong 8 giây để đăng nhập $_confirming.',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.caption,
+                        ),
+                      ],
                     ],
                     const SizedBox(height: AppSpacing.lg),
                     Text(

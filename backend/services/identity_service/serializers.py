@@ -5,6 +5,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 
+from .dev_login import DEMO_ROLES, PAYMENT_ROLES, allowed_account, configured, demo_password, payment_login_enabled
 from .models import UserRole
 
 User = get_user_model()
@@ -234,6 +235,32 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'avatar_url': user.avatar_url,
         }
         return data
+
+
+class DemoLoginSerializer(CustomTokenObtainPairSerializer):
+    """Dùng cùng quy trình kiểm tra mật khẩu và phát JWT với đăng nhập thường."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        del self.fields['password']
+        names = list(DEMO_ROLES)
+        request = self.context.get('request')
+        if request and payment_login_enabled(request):
+            names.extend(name for name in PAYMENT_ROLES if configured(name))
+        self.fields['username'] = serializers.ChoiceField(choices=names)
+
+    def validate(self, attrs):
+        password = demo_password(attrs['username'])
+        if not password:
+            raise AuthenticationFailed('Chưa cấu hình đăng nhập nhanh.')
+        return super().validate({**attrs, 'password': password})
+
+    @classmethod
+    def get_token(cls, user):
+        # Kiểm tra lại tài khoản đã xác thực ngay trước khi tạo refresh token.
+        if not allowed_account(user, DEMO_ROLES | PAYMENT_ROLES):
+            raise AuthenticationFailed('Tài khoản không được phép đăng nhập nhanh.')
+        return super().get_token(user)
 
 
 class CustomTokenRefreshSerializer(TokenRefreshSerializer):

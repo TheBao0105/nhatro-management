@@ -12,8 +12,13 @@ SEED_ADMIN_PASSWORD / SEED_LANDLORD_PASSWORD / SEED_TENANT_PASSWORD.
 """
 import os
 import sys
-import django
 from datetime import timedelta
+from pathlib import Path
+
+import django
+
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Console Windows (cp1252) không in được emoji/tiếng Việt khi stdout bị chuyển hướng.
 for _stream in (sys.stdout, sys.stderr):
@@ -26,7 +31,8 @@ django.setup()
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.utils import timezone  # noqa: E402
 from services.billing_notification_service.models import Invoice, InvoiceStatus, Notification  # noqa: E402
-from services.contract_service.models import Contract, ContractEvent, ContractStatus  # noqa: E402
+from services.contract_service.models import (Contract, ContractEvent, ContractStatus, ContractTerm,  # noqa: E402
+                                              DepositEntry, DepositEntryType)
 from services.identity_service.models import UserRole  # noqa: E402
 from services.tenant_service.models import RentalHistory, TenantProfile, TenantStatus  # noqa: E402
 from services.property_service.models import (  # noqa: E402
@@ -375,6 +381,14 @@ def seed():
         if created:
             ContractEvent.objects.using('contract_db').create(
                 contract=contract, event_type='CREATED', actor_id=landlord_id, new_end_date=contract.end_date)
+            ContractEvent.objects.using('contract_db').create(
+                contract=contract, event_type='ACTIVATED', actor_id=landlord_id)
+            ContractTerm.objects.using('contract_db').create(
+                contract=contract, monthly_rent=contract.rental_price, effective_from=contract.start_date)
+            if contract.deposit_amount and contract.deposit_amount > 0:
+                DepositEntry.objects.using('contract_db').create(
+                    contract=contract, entry_type=DepositEntryType.RECEIPT, amount=contract.deposit_amount,
+                    entry_date=contract.start_date, actor_id=landlord_id, note='Thu cọc khi ký hợp đồng')
         contracts.append(contract)
         print("  [%s] Contract %s (room_id=%s, tenant_id=%s)" % (
             '+' if created else 'ok', contract.contract_number, contract.room_id, contract.tenant_id))
@@ -402,7 +416,7 @@ def seed():
     Notification.objects.using('billing_db').get_or_create(
         user_id=tenant.id, title='Hóa đơn tháng %s/%s' % (today.month, today.year),
         defaults={'content': 'Bạn có hóa đơn cần thanh toán trước hạn.',
-                  'category': 'INVOICE', 'created_by_id': landlord_id})
+                  'category': 'INVOICE', 'created_by_id': landlord_id, 'room_id': room_301.id})
 
     print("\n✅ SEEDING COMPLETED SUCCESSFULLY cho cả 5 service!")
 

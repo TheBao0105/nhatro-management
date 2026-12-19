@@ -20,6 +20,7 @@ env/
 .env
 .env.*
 !backend/.env.example
+/backend/local/
 
 # Django
 *.log
